@@ -19,7 +19,8 @@ $env:PATH = "$Tools;$env:SystemRoot\System32;$env:SystemRoot"
 function Run([string]$title, [string]$cmd) {
   Write-Host "::group::$title"
   Write-Host "> $cmd"
-  cmd /c "$cmd 2>&1" | Out-Host
+  # Якщо команда сама пише у файл (>), її повідомлення не можна змішувати з цим файлом.
+  if ($cmd -match '>') { cmd /c "$cmd" | Out-Host } else { cmd /c "$cmd 2>&1" | Out-Host }
   $code = $LASTEXITCODE
   Write-Host "::endgroup::"
   return $code
@@ -55,7 +56,8 @@ Need (Test-Path highlight.png) "highlight.png створено"
   </stream>
 </subpictures>
 "@ | Set-Content -Encoding utf8 spumux.xml
-Run "spumux" "spumux -m dvd spumux.xml < menu.mpg > menu_spu.mpg" | Out-Null
+Run "spumux" "spumux -m dvd spumux.xml < menu.mpg > menu_spu.mpg 2> spumux.log" | Out-Null
+Get-Content spumux.log | Out-Host
 Need ((Test-Path menu_spu.mpg) -and (Get-Item menu_spu.mpg).Length -gt 10000) "spumux додав кнопку до меню"
 
 # 4. Структура DVD
