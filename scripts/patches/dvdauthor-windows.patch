@@ -23,6 +23,22 @@ diff -ruN dva-a/src/compat.c dva-b/src/compat.c
      default_charset_buf[sizeof default_charset_buf - 1] = 0;
      default_charset = default_charset_buf;
      // fprintf(stderr, "INFO: default codeset is \"%s\"\n", default_charset); /* debug */
+diff -ruN dva-a/src/compat.h dva-b/src/compat.h
+--- dva-a/src/compat.h	2026-11-29 23:12:22.099351454 +0200
++++ dva-b/src/compat.h	2026-11-29 23:59:36.396854663 +0200
+@@ -65,6 +65,12 @@
+ #include <io.h>
+ #endif
+ 
++#ifdef _WIN32
++#include <io.h>
++/* Windows has no fsync(); _commit() flushes a file descriptor to disk. */
++#define fsync(fd) _commit(fd)
++#endif
++
+ #ifdef HAVE_ICONV
+ #include <iconv.h>
+ #endif
 diff -ruN dva-a/src/dvdauthor.c dva-b/src/dvdauthor.c
 --- dva-a/src/dvdauthor.c	2026-11-29 23:12:22.099415914 +0200
 +++ dva-b/src/dvdauthor.c	2026-11-29 23:12:28.156552703 +0200

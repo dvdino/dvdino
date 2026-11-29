@@ -56,7 +56,7 @@ done_
 
 say "dvdauthor: збірка"
 # Збираємо лише те, що потрібно DVDino.
-make -C src -j"$(nproc)" dvdauthor.exe spumux.exe
+make -C src -k -j"$(nproc)" dvdauthor.exe spumux.exe
 cp src/dvdauthor.exe src/spumux.exe "$OUT/"
 echo "dvdauthor/spumux: $DVDAUTHOR_REPO @ $DVDAUTHOR_COMMIT + scripts/patches/dvdauthor-windows.patch (UCRT64)" >> "$LOG"
 done_
