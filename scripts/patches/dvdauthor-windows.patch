@@ -1,0 +1,110 @@
+diff -ruN dva-a/src/compat.c dva-b/src/compat.c
+--- dva-a/src/compat.c	2026-11-29 23:12:22.099327152 +0200
++++ dva-b/src/compat.c	2026-11-29 23:12:22.183425869 +0200
+@@ -9,7 +9,9 @@
+ #include <errno.h>
+ #include <assert.h>
+ #include <locale.h>
++#ifndef _WIN32
+ #include <langinfo.h>
++#endif
+ 
+ /*
+     Useful string stuff
+@@ -199,7 +201,11 @@
+   {
+ #ifdef HAVE_ICONV
+     setlocale(LC_ALL, "");
++#ifdef _WIN32
++    strncpy(default_charset_buf, "UTF-8", sizeof default_charset_buf - 1);
++#else
+     strncpy(default_charset_buf, nl_langinfo(CODESET), sizeof default_charset_buf - 1);
++#endif
+     default_charset_buf[sizeof default_charset_buf - 1] = 0;
+     default_charset = default_charset_buf;
+     // fprintf(stderr, "INFO: default codeset is \"%s\"\n", default_charset); /* debug */
+diff -ruN dva-a/src/dvdauthor.c dva-b/src/dvdauthor.c
+--- dva-a/src/dvdauthor.c	2026-11-29 23:12:22.099415914 +0200
++++ dva-b/src/dvdauthor.c	2026-11-29 23:12:28.156552703 +0200
+@@ -30,6 +30,13 @@
+ #include <fcntl.h>
+ #include <dirent.h>
+ 
++#ifdef _WIN32
++#include <direct.h>
++#define DA_MKDIR(p) _mkdir(p)
++#else
++#define DA_MKDIR(p) mkdir(p, 0777)
++#endif
++
+ #include "dvdauthor.h"
+ #include "da-internal.h"
+ #include "dvdvm.h"
+@@ -1260,19 +1267,19 @@
+             deletedir(fbase);
+             delete_output_dir = false; /* only do on first call */
+           } /*if*/
+-        if (mkdir(fbase, 0777) && errno != EEXIST)
++        if (DA_MKDIR(fbase) && errno != EEXIST)
+           {
+             fprintf(stderr, "ERR:  cannot create dir %s: %s\n", fbase, strerror(errno));
+             exit(1);
+           } /*if*/
+         snprintf(realfbase, sizeof realfbase, "%s/VIDEO_TS", fbase);
+-        if (mkdir(realfbase, 0777) && errno != EEXIST)
++        if (DA_MKDIR(realfbase) && errno != EEXIST)
+           {
+             fprintf(stderr, "ERR:  cannot create dir %s: %s\n", realfbase, strerror(errno));
+             exit(1);
+           } /*if*/
+         snprintf(realfbase, sizeof realfbase, "%s/AUDIO_TS", fbase);
+-        if (mkdir(realfbase, 0777) && errno != EEXIST)
++        if (DA_MKDIR(realfbase) && errno != EEXIST)
+           {
+             fprintf(stderr, "ERR:  cannot create dir %s: %s\n", realfbase, strerror(errno));
+             exit(1);
+diff -ruN dva-a/src/spuunmux.c dva-b/src/spuunmux.c
+--- dva-a/src/spuunmux.c	2026-11-29 23:12:22.099902037 +0200
++++ dva-b/src/spuunmux.c	2026-11-29 23:12:22.181165793 +0200
+@@ -36,7 +36,11 @@
+ #include <fcntl.h>
+ #include <errno.h>
+ 
++#ifdef _WIN32
++#include <winsock2.h>
++#else
+ #include <netinet/in.h>
++#endif
+ 
+ #include <png.h>
+ #include <zlib.h>
+diff -ruN dva-a/src/subfont.c dva-b/src/subfont.c
+--- dva-a/src/subfont.c	2026-11-29 23:12:22.099941611 +0200
++++ dva-b/src/subfont.c	2026-11-29 23:12:22.181351077 +0200
+@@ -44,7 +44,11 @@
+ 
+ #include <math.h>
+ 
++#ifdef _WIN32
++#include <winsock2.h>
++#else
+ #include <netinet/in.h>
++#endif
+ 
+ #include "subglobals.h"
+ #include "subfont.h"
+diff -ruN dva-a/src/subgen.c dva-b/src/subgen.c
+--- dva-a/src/subgen.c	2026-11-29 23:12:22.100024173 +0200
++++ dva-b/src/subgen.c	2026-11-29 23:12:22.182136952 +0200
+@@ -33,7 +33,11 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ 
++#ifdef _WIN32
++#include <winsock2.h>
++#else
+ #include <netinet/in.h>
++#endif
+ 
+ #include "common.h"
+ #include "conffile.h"

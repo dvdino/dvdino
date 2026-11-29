@@ -1,0 +1,177 @@
+# Збирає DVDino для Windows.
+#  1) tools-windows — dvdauthor/spumux (з коду), xorriso (MSYS2), FFmpeg (готова збірка)
+#     і перевіряє, що разом вони роблять справжній DVD-образ.
+#  2) app-windows  — інсталятор DVDino .exe з цими інструментами всередині.
+#  3) check        — швидка перевірка коду на Linux (TypeScript + Rust-тести).
+# Тег v* (наприклад v0.1.0) додатково створює чернетку випуску на GitHub.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tools-windows:
+    name: Інструменти для Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Кеш інструментів
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: src-tauri/tools
+          key: tools-win-v1-${{ hashFiles('scripts/build-tools-windows.sh', 'scripts/patches/**', 'scripts/fetch-ffmpeg-windows.ps1') }}
+
+      - name: MSYS2
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git patch make autoconf automake libtool bison flex
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libxml2
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-freetype
+            mingw-w64-ucrt-x86_64-libiconv
+
+      - name: Зібрати dvdauthor, spumux, xorriso
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash scripts/build-tools-windows.sh src-tauri/tools
+
+      - name: Завантажити FFmpeg
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./scripts/fetch-ffmpeg-windows.ps1 -Out src-tauri/tools
+
+      - name: Перевірка — інструменти роблять DVD без MSYS2
+        shell: pwsh
+        run: ./scripts/smoke-test-tools.ps1 -Tools src-tauri/tools -Work smoke
+
+      - name: Результат перевірки (ISO для перегляду у VLC)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: toolchain-test
+          path: |
+            smoke/dvdino-test.iso
+            smoke/*.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tools-windows
+          path: src-tauri/tools
+          retention-days: 7
+
+  app-windows:
+    name: Програма для Windows
+    needs: tools-windows
+    runs-on: windows-latest
+    permissions:
+      contents: write       # чернетка випуску для тегів
+      id-token: write       # artifact attestations
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: tools-windows
+          path: src-tauri/tools
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Зібрати інсталятор
+        run: npx tauri build
+
+      - name: Зібрати файли для завантаження
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe "out/DVDino_${v}_x64-setup.exe"
+          # Портативна версія: програма + інструменти, без встановлення
+          New-Item -ItemType Directory -Force portable/DVDino | Out-Null
+          Copy-Item src-tauri/target/release/dvdino.exe portable/DVDino/DVDino.exe
+          Copy-Item -Recurse src-tauri/tools portable/DVDino/tools
+          Compress-Archive -Path portable/DVDino -DestinationPath "out/DVDino_${v}_x64-portable.zip"
+          Get-ChildItem out | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content -Encoding ascii out/SHA256SUMS.txt
+          Get-Content out/SHA256SUMS.txt
+
+      - name: Підтвердження походження файлів (attestation)
+        if: github.event_name != 'pull_request' && !github.event.repository.private
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            out/*.exe
+            out/*.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: DVDino-windows
+          path: out
+          retention-days: 30
+
+      - name: Чернетка випуску
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          files: out/*
+
+  check:
+    name: Перевірка коду (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Системні бібліотеки для Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev
+      - run: npm ci
+      - run: npm run build
+      - name: Rust — тести і clippy
+        working-directory: src-tauri
+        run: |
+          cargo test
+          cargo clippy --all-targets -- -D warnings

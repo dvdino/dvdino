@@ -1,0 +1,95 @@
+# Перевіряє, що вбудовані інструменти працюють самі по собі на чистій Windows
+# (без MSYS2 у PATH) і разом складаються в справжній DVD:
+#   тестове відео → меню з кнопкою (spumux) → VIDEO_TS (dvdauthor) → ISO (xorriso).
+#
+#   pwsh scripts/smoke-test-tools.ps1 -Tools src-tauri/tools -Work smoke
+param(
+  [Parameter(Mandatory = $true)][string]$Tools,
+  [Parameter(Mandatory = $true)][string]$Work
+)
+$ErrorActionPreference = "Stop"
+$Tools = (Resolve-Path $Tools).Path
+New-Item -ItemType Directory -Force -Path $Work | Out-Null
+$Work = (Resolve-Path $Work).Path
+Set-Location $Work
+
+# Лише папка інструментів і сама Windows — як на компʼютері користувача.
+$env:PATH = "$Tools;$env:SystemRoot\System32;$env:SystemRoot"
+
+function Run([string]$title, [string]$cmd) {
+  Write-Host "::group::$title"
+  Write-Host "> $cmd"
+  cmd /c "$cmd 2>&1" | Out-Host
+  $code = $LASTEXITCODE
+  Write-Host "::endgroup::"
+  return $code
+}
+
+function Need([bool]$ok, [string]$what) {
+  if (-not $ok) { Write-Host "::error::$what"; exit 1 }
+  Write-Host "OK: $what"
+}
+
+# 1. Кожен інструмент запускається і показує версію
+$v = cmd /c "ffmpeg -hide_banner -version 2>&1" | Out-String;   Need ($v -match "ffmpeg version") "ffmpeg запускається"
+$v = cmd /c "ffprobe -hide_banner -version 2>&1" | Out-String;  Need ($v -match "ffprobe version") "ffprobe запускається"
+$v = cmd /c "dvdauthor -h 2>&1" | Out-String;                   Need ($v -match "version") "dvdauthor запускається"
+$v = cmd /c "spumux -h 2>&1" | Out-String;                      Need ($v -match "version") "spumux запускається"
+$v = cmd /c "xorriso -version 2>&1" | Out-String;               Need ($v -match "xorriso") "xorriso запускається"
+
+# 2. Тестове відео (5 с, PAL, MPEG-2 + AC-3)
+Run "Відео" "ffmpeg -hide_banner -y -f lavfi -i testsrc2=size=720x576:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 5 -target pal-dvd -aspect 4:3 -c:a ac3 -b:a 192k title.mpg" | Out-Null
+Need (Test-Path title.mpg) "title.mpg створено"
+
+# 3. Меню: фон + картинка підсвітки кнопки
+Run "Фон меню" "ffmpeg -hide_banner -y -f lavfi -i color=c=0x2A0F6B:size=720x576:rate=25 -f lavfi -i anullsrc=r=48000:cl=stereo -t 2 -target pal-dvd -aspect 4:3 -c:a ac3 -b:a 192k menu.mpg" | Out-Null
+Run "Підсвітка" "ffmpeg -hide_banner -y -f lavfi -i color=c=black@0.0:size=720x576,format=rgba,drawbox=x=100:y=400:w=300:h=60:color=0xAEFF00@1.0:t=fill -frames:v 1 highlight.png" | Out-Null
+Need (Test-Path highlight.png) "highlight.png створено"
+
+@"
+<subpictures format="PAL">
+  <stream>
+    <spu start="00:00:00.00" force="yes" highlight="highlight.png" select="highlight.png">
+      <button name="play" x0="100" y0="400" x1="400" y1="460" />
+    </spu>
+  </stream>
+</subpictures>
+"@ | Set-Content -Encoding utf8 spumux.xml
+Run "spumux" "spumux -m dvd spumux.xml < menu.mpg > menu_spu.mpg" | Out-Null
+Need ((Test-Path menu_spu.mpg) -and (Get-Item menu_spu.mpg).Length -gt 10000) "spumux додав кнопку до меню"
+
+# 4. Структура DVD
+@"
+<dvdauthor jumppad="yes">
+  <vmgm>
+    <menus>
+      <video format="pal" aspect="4:3" />
+      <pgc entry="title">
+        <vob file="menu_spu.mpg" />
+        <button name="play">jump title 1;</button>
+        <post>jump cell 1;</post>
+      </pgc>
+    </menus>
+  </vmgm>
+  <titleset>
+    <titles>
+      <video format="pal" aspect="4:3" />
+      <pgc>
+        <vob file="title.mpg" chapters="0,0:02" />
+        <post>call vmgm menu 1;</post>
+      </pgc>
+    </titles>
+  </titleset>
+</dvdauthor>
+"@ | Set-Content -Encoding utf8 dvd.xml
+if (Test-Path dvd) { Remove-Item -Recurse -Force dvd }
+Run "dvdauthor" "dvdauthor -o dvd -x dvd.xml" | Out-Null
+Need (Test-Path dvd/VIDEO_TS/VIDEO_TS.IFO) "dvdauthor створив VIDEO_TS"
+Need (Test-Path dvd/VIDEO_TS/VTS_01_1.VOB) "у VIDEO_TS є відео"
+
+# 5. ISO-образ DVD-Video
+Run "xorriso" "xorriso -as mkisofs -dvd-video -V DVDINO_TEST -o dvdino-test.iso dvd" | Out-Null
+Need ((Test-Path dvdino-test.iso) -and (Get-Item dvdino-test.iso).Length -gt 100000) "xorriso створив ISO"
+
+Get-ChildItem dvd/VIDEO_TS | Format-Table Name, Length
+Write-Host "Усі інструменти працюють на Windows і разом роблять DVD."
