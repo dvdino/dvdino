@@ -44,7 +44,7 @@ Need (Test-Path title.mpg) "title.mpg створено"
 
 # 3. Меню: фон + картинка підсвітки кнопки
 Run "Фон меню" "ffmpeg -hide_banner -y -f lavfi -i color=c=0x2A0F6B:size=720x576:rate=25 -f lavfi -i anullsrc=r=48000:cl=stereo -t 2 -target pal-dvd -aspect 4:3 -c:a ac3 -b:a 192k menu.mpg" | Out-Null
-Run "Підсвітка" "ffmpeg -hide_banner -y -f lavfi -i color=c=black@0.0:size=720x576,format=rgba,drawbox=x=100:y=400:w=300:h=60:color=0xAEFF00@1.0:t=fill -frames:v 1 highlight.png" | Out-Null
+Run "Підсвітка" "ffmpeg -hide_banner -y -f lavfi -i color=c=black@0.0:size=720x576,format=rgba,drawbox=x=100:y=400:w=300:h=60:color=0xAEFF00@1.0:t=fill -frames:v 1 -update 1 highlight.png" | Out-Null
 Need (Test-Path highlight.png) "highlight.png створено"
 
 @"
@@ -89,8 +89,9 @@ Run "dvdauthor" "dvdauthor -o dvd -x dvd.xml" | Out-Null
 Need (Test-Path dvd/VIDEO_TS/VIDEO_TS.IFO) "dvdauthor створив VIDEO_TS"
 Need (Test-Path dvd/VIDEO_TS/VTS_01_1.VOB) "у VIDEO_TS є відео"
 
-# 5. ISO-образ DVD-Video
-Run "xorriso" "xorriso -as mkisofs -dvd-video -V DVDINO_TEST -o dvdino-test.iso dvd" | Out-Null
+# 5. ISO-образ. Увага: xorriso не вміє UDF, тож це ISO 9660 лише для перевірки (VLC його відкриє).
+#    Для справжніх DVD-плеєрів потрібен UDF 1.02 — це вирішується на етапі 2.
+Run "xorriso" "xorriso -as mkisofs -iso-level 3 -V DVDINO_TEST -o dvdino-test.iso dvd" | Out-Null
 Need ((Test-Path dvdino-test.iso) -and (Get-Item dvdino-test.iso).Length -gt 100000) "xorriso створив ISO"
 
 Get-ChildItem dvd/VIDEO_TS | Format-Table Name, Length
