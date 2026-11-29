@@ -57,7 +57,10 @@ done_
 say "dvdauthor: збірка"
 # Збираємо лише те, що потрібно DVDino.
 make -C src -k -j"$(nproc)" dvdauthor.exe spumux.exe
-cp src/dvdauthor.exe src/spumux.exe "$OUT/"
+# libtool кладе справжні exe в src/.libs, а в src лишає маленькі обгортки.
+for exe in dvdauthor spumux; do
+  if [ -f "src/.libs/$exe.exe" ]; then cp "src/.libs/$exe.exe" "$OUT/"; else cp "src/$exe.exe" "$OUT/"; fi
+done
 echo "dvdauthor/spumux: $DVDAUTHOR_REPO @ $DVDAUTHOR_COMMIT + scripts/patches/dvdauthor-windows.patch (UCRT64)" >> "$LOG"
 done_
 
@@ -72,7 +75,7 @@ done_
 say "DLL"
 copy_deps() {
   local exe="$1"
-  ldd "$exe" | awk '{print $3}' | grep -iE '^/(ucrt64|usr)/bin/' | while read -r dll; do
+  { ldd "$exe" || true; } | awk '{print $3}' | { grep -iE '^/(ucrt64|usr)/bin/' || true; } | while read -r dll; do
     local name; name="$(basename "$dll")"
     if [ ! -f "$OUT/$name" ]; then
       cp "$dll" "$OUT/"
