@@ -57,6 +57,8 @@ jobs:
       - name: Завантажити FFmpeg
         if: steps.cache.outputs.cache-hit != 'true'
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./scripts/fetch-ffmpeg-windows.ps1 -Out src-tauri/tools
 
       - name: Перевірка — інструменти роблять DVD без MSYS2
