@@ -5,8 +5,9 @@
 <p align="center">Free, offline, open-source DVD-Video authoring with menus — and burning to disc.<br>
 <i>Безкоштовна офлайн-програма, яка робить DVD-Video з меню і записує його на диск.</i></p>
 
-> **Status: early development (stage 1 of 7 — foundation).** The app window, theme and the bundled
-> tool chain are in place; adding videos and burning discs arrive in stage 2.
+> **Status: early development (stage 2 of 7 — video to disc without a menu).** You can add videos,
+> pick DVD-5/9, PAL/NTSC and quality, and get a VIDEO_TS folder, an ISO image or a burned disc.
+> Menus arrive in stage 3.
 
 ## What it is
 
@@ -31,7 +32,7 @@ done by proven command-line tools that ship inside the app:
 |---|---|---|
 | Transcoding, menu animation | [FFmpeg](https://ffmpeg.org) | GPL |
 | DVD structure, menu buttons | [dvdauthor + spumux](https://github.com/ldo/dvdauthor) | GPL |
-| ISO image | [xorriso](https://www.gnu.org/software/xorriso/) | GPL |
+| ISO image | IMAPI2FS (built into Windows) · genisoimage on Linux | — / GPL |
 | Burning on Windows | IMAPI2 (built into Windows) | — |
 
 Windows builds of dvdauthor/spumux are compiled from source in GitHub Actions
@@ -66,7 +67,7 @@ npm run tauri dev      # run in development mode
 npm run tauri build    # build an installer
 ```
 
-During development the app looks for `ffmpeg`, `dvdauthor`, `spumux` and `xorriso` in `PATH` if the
+During development the app looks for `ffmpeg`, `ffprobe`, `dvdauthor`, `spumux` (and `genisoimage` on Linux) in `PATH` if the
 bundled `src-tauri/tools` folder is empty.
 
 ## License

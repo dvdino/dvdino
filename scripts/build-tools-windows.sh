@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Збирає Windows-версії dvdauthor і spumux та бере xorriso з MSYS2.
+# Збирає Windows-версії dvdauthor і spumux.
 # Запускається в GitHub Actions у шелі MSYS2 UCRT64 (див. .github/workflows/build.yml).
 #
 #   bash scripts/build-tools-windows.sh <папка-для-результату>
 #
 # dvdauthor збирається як звичайна Windows-програма (UCRT64) з невеликим патчем
-# scripts/patches/dvdauthor-windows.patch. xorriso — готовий пакет MSYS2, йому
-# потрібна msys-2.0.dll; усі потрібні DLL копіюються поруч з exe.
+# scripts/patches/dvdauthor-windows.patch; усі потрібні DLL копіюються поруч з exe.
+# ISO-образ і запис диска робить сама Windows (IMAPI2), тож xorriso більше не потрібен.
 set -euo pipefail
 
 OUT="${1:?вкажіть папку для результату}"
@@ -64,13 +64,6 @@ done
 echo "dvdauthor/spumux: $DVDAUTHOR_REPO @ $DVDAUTHOR_COMMIT + scripts/patches/dvdauthor-windows.patch (UCRT64)" >> "$LOG"
 done_
 
-# ── xorriso ─────────────────────────────────────────────────────────────────
-say "xorriso"
-pacman -S --needed --noconfirm xorriso
-cp /usr/bin/xorriso.exe "$OUT/"
-echo "xorriso: MSYS2 package $(pacman -Q xorriso)" >> "$LOG"
-done_
-
 # ── DLL-залежності: копіюємо все, що не входить у саму Windows ──────────────
 say "DLL"
 copy_deps() {
@@ -84,7 +77,7 @@ copy_deps() {
     fi
   done
 }
-for exe in "$OUT"/dvdauthor.exe "$OUT"/spumux.exe "$OUT"/xorriso.exe; do
+for exe in "$OUT"/dvdauthor.exe "$OUT"/spumux.exe; do
   echo "$(basename "$exe"):"
   copy_deps "$exe"
 done
@@ -94,9 +87,6 @@ done_
 say "Ліцензії"
 mkdir -p "$OUT/licenses"
 cp "$WORK/dvdauthor/COPYING" "$OUT/licenses/dvdauthor-COPYING.txt"
-for f in /usr/share/licenses/xorriso/* /usr/share/doc/xorriso/COPYING*; do
-  [ -f "$f" ] && cp "$f" "$OUT/licenses/xorriso-$(basename "$f").txt" || true
-done
 done_
 
 echo "Готово:"

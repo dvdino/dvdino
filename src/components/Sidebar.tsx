@@ -15,11 +15,12 @@ type Props = {
   view: View;
   onGo: (v: View) => void;
   projectName: string;
-  usedGb: number;
+  usedBytes: number;
+  capacityBytes: number;
   discType: "DVD-5" | "DVD-9";
 };
 
-export function Sidebar({ view, onGo, projectName, usedGb, discType }: Props) {
+export function Sidebar({ view, onGo, projectName, usedBytes, capacityBytes, discType }: Props) {
   return (
     <aside className="side">
       <div className="logo">
@@ -46,7 +47,7 @@ export function Sidebar({ view, onGo, projectName, usedGb, discType }: Props) {
         <div className="lab">{t.projectLabel}</div>
         <div className="muted proj-name">{projectName}</div>
       </div>
-      <DiscRing usedGb={usedGb} discType={discType} />
+      <DiscRing usedBytes={usedBytes} capacityBytes={capacityBytes} discType={discType} />
     </aside>
   );
 }

@@ -22,7 +22,6 @@ const MOCK_TOOLS: ToolStatus[] = [
   ["ffprobe", "FFprobe", "ffprobe version n9.0-latest Copyright (c) 2007-2026 the FFmpeg developers"],
   ["dvdauthor", "dvdauthor", "DVDAuthor::dvdauthor, version 0.7.2+."],
   ["spumux", "spumux", "DVDAuthor::spumux, version 0.7.2+."],
-  ["xorriso", "xorriso", "xorriso 1.5.8 : RockRidge filesystem manipulator, libburnia project."],
 ].map(([id, name, version]) => ({ id, name, version, found: true, path: null, error: null }));
 
 export function SettingsPage() {
@@ -37,7 +36,7 @@ export function SettingsPage() {
     setBusy(true);
     if (MOCK) {
       setTools(MOCK_TOOLS);
-      setInfo({ version: "0.1.0", os: "windows", arch: "x86_64", toolsDir: null });
+      setInfo({ version: "0.2.0", os: "windows", arch: "x86_64", toolsDir: null });
       setBusy(false);
       return;
     }
@@ -116,7 +115,7 @@ export function SettingsPage() {
           <h2>{s.about}</h2>
           <dl className="kv">
             <dt>{s.version}</dt>
-            <dd className="mono">{info?.version ?? "0.1.0"}</dd>
+            <dd className="mono">{info?.version ?? "0.2.0"}</dd>
             <dt>{s.license}</dt>
             <dd>GPL-3.0</dd>
             <dt>{s.platform}</dt>

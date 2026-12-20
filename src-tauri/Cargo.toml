@@ -1,12 +1,15 @@
 [package]
 name = "dvdino"
-version = "0.1.0"
+version = "0.2.0"
 description = "DVDino — free offline DVD-Video authoring with menus"
 authors = ["DVDino contributors"]
 license = "GPL-3.0-only"
 repository = "https://github.com/dvdino/dvdino"
 edition = "2021"
 rust-version = "1.80"
+
+[workspace]
+members = ["imapi"]
 
 [lib]
 name = "dvdino_lib"
@@ -19,6 +22,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-dialog = "2"
+dvdino-imapi = { path = "imapi" }
 
 [profile.release]
 codegen-units = 1

@@ -1,0 +1,94 @@
+/* Етап 2: «Проєкт» і «Збірка і запис». Класи й розміри — з артефакту «DVDino — прототип». */
+
+h1 b { font-weight: inherit; }
+.col { display: flex; flex-direction: column; gap: 18px; }
+
+.inp {
+  width: 100%;
+  min-height: 40px;
+  border-radius: var(--rs);
+  border: 1px solid var(--line2);
+  background: #0E0E10;
+  padding: 0 12px;
+  font-size: 16px;
+}
+.inp.path { font-size: 13px; flex: 1; }
+input[type="checkbox"] { accent-color: var(--acc); width: 16px; height: 16px; }
+label.row { cursor: pointer; }
+
+.chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.chip {
+  min-height: 40px;
+  border-radius: var(--rs);
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  text-align: left;
+}
+.chip:disabled { cursor: default; opacity: .6; }
+.chip.on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); opacity: 1; }
+.chip.q { flex-direction: column; align-items: flex-start; padding: 10px 12px; gap: 2px; }
+.chips.modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.chip.opt { flex-direction: column; align-items: flex-start; padding: 12px; gap: 6px; min-height: 44px; }
+.chip.opt svg { color: var(--mute); }
+.chip.opt.on svg { color: var(--acc); }
+@media (max-width: 1100px) { .chips.modes { grid-template-columns: 1fr; } }
+.sw { width: 14px; height: 14px; border-radius: 4px; flex: none; display: inline-block; }
+
+.drop {
+  border: 1.5px dashed #3A3A42;
+  border-radius: var(--r);
+  padding: 26px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--mute);
+  background: transparent;
+  width: 100%;
+}
+.drop:disabled { cursor: default; }
+.drop.over, .drop:hover:not(:disabled) { border-color: var(--acc); color: var(--ink); }
+.drop.over { background: rgba(174, 255, 0, .04); }
+
+.vids { display: flex; flex-direction: column; gap: 8px; }
+.vid { display: flex; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
+.vid.bad { border-color: rgba(255, 74, 46, .5); }
+.vid .th { width: 84px; height: 52px; border-radius: 8px; flex: none; position: relative; overflow: hidden; background: #1E1E22; }
+.vid .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vid .th span { position: absolute; right: 4px; bottom: 4px; font: 11px var(--mono); background: #000a; color: #fff; padding: 1px 4px; border-radius: 4px; }
+.vid-body { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.vid-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.err-text { color: var(--err); }
+
+.stack { display: flex; height: 16px; border-radius: 6px; overflow: hidden; background: #26262B; }
+.stack > div { border-right: 2px solid var(--panel); min-width: 3px; }
+
+.blocks { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); gap: 3px; }
+.blocks i { height: 22px; border-radius: 3px; background: #1E1E22; transition: background .2s; }
+.dash { display: flex; gap: 4px; }
+.dash i { width: 22px; height: 2px; background: #3A3A40; }
+.dash i.on { background: var(--ink); }
+.steps { display: flex; flex-direction: column; gap: 8px; }
+.step { display: flex; align-items: center; gap: 10px; }
+.step .d { width: 9px; height: 9px; border-radius: 50%; background: #3A3A40; flex: none; }
+
+.btn.xl { min-height: 52px; font-size: 16px; }
+.breakable { overflow-wrap: anywhere; }
+.log {
+  font: 12px/1.55 var(--mono);
+  color: var(--mute);
+  background: #0D0D0F;
+  border: 1px solid var(--line);
+  border-radius: var(--rs);
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}

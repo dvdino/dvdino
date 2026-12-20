@@ -1,7 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Sidebar, type View } from "./components/Sidebar";
 import { Placeholder } from "./pages/Placeholder";
 import { SettingsPage } from "./pages/SettingsPage";
+import { ProjectPage } from "./pages/ProjectPage";
+import { BurnPage } from "./pages/BurnPage";
+import { addPaths, isVideoPath, refreshPlan, wireBuildEvents } from "./lib/actions";
+import { readyVideos, useStore } from "./lib/store";
 import { t } from "./i18n/uk";
 
 export function App() {
@@ -9,15 +15,61 @@ export function App() {
   const [view, setView] = useState<View>(
     () => ((import.meta.env.DEV && new URLSearchParams(location.search).get("view")) as View) || "project",
   );
+  const [dragOver, setDragOver] = useState(false);
   const p = t.pages;
+
+  const name = useStore((s) => s.name);
+  const disc = useStore((s) => s.disc);
+  const quality = useStore((s) => s.quality);
+  const plan = useStore((s) => s.plan);
+  // Ключ для перерахунку: тривалості готових відео.
+  const durKey = useStore((s) => readyVideos(s).map((v) => v.duration).join(","));
+
+  useEffect(() => {
+    void refreshPlan();
+  }, [durKey, disc, quality]);
+
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    void wireBuildEvents().then((f) => (off = f));
+    return () => off?.();
+  }, []);
+
+  // Перетягування файлів у вікно програми.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let off: (() => void) | undefined;
+    void getCurrentWebview()
+      .onDragDropEvent((e) => {
+        const ev = e.payload;
+        if (ev.type === "enter") setDragOver(ev.paths.some(isVideoPath));
+        else if (ev.type === "leave") setDragOver(false);
+        else if (ev.type === "drop") {
+          setDragOver(false);
+          if (ev.paths.some(isVideoPath)) {
+            setView("project");
+            void addPaths(ev.paths);
+          }
+        }
+      })
+      .then((f) => (off = f));
+    return () => off?.();
+  }, []);
 
   return (
     <div className="app">
-      <Sidebar view={view} onGo={setView} projectName={t.untitled} usedGb={0} discType="DVD-5" />
+      <Sidebar
+        view={view}
+        onGo={setView}
+        projectName={name.trim() || t.untitled}
+        usedBytes={plan?.totalBytes ?? 0}
+        capacityBytes={plan?.capacityBytes ?? 0}
+        discType={disc}
+      />
       <main className="main">
-        {view === "project" && <Placeholder {...p.project} stage={2} />}
+        {view === "project" && <ProjectPage onGo={setView} dragOver={dragOver} />}
         {view === "editor" && <Placeholder {...p.editor} stage={3} />}
-        {view === "burn" && <Placeholder {...p.burn} stage={2} />}
+        {view === "burn" && <BurnPage onGo={setView} />}
         {view === "settings" && <SettingsPage />}
       </main>
     </div>

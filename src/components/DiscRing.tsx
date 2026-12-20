@@ -1,18 +1,14 @@
 import { t } from "../i18n/uk";
-
-// Корисна ємність дисків (бриф): DVD-5 — 4,38 ГБ, DVD-9 — 7,95 ГБ.
-export const DISC_CAPACITY_GB = { "DVD-5": 4.38, "DVD-9": 7.95 } as const;
+import { fmtGb } from "../lib/store";
 
 const CIRC = 2 * Math.PI * 21; // r = 21
 
-const fmt = (n: number) => n.toFixed(2).replace(".", ",");
-
-export function DiscRing({ usedGb, discType }: { usedGb: number; discType: "DVD-5" | "DVD-9" }) {
-  const cap = DISC_CAPACITY_GB[discType];
-  const fit = usedGb <= cap;
-  const pct = Math.min(1, usedGb / cap);
+export function DiscRing({ usedBytes, capacityBytes, discType }: { usedBytes: number; capacityBytes: number; discType: "DVD-5" | "DVD-9" }) {
+  const fit = usedBytes <= capacityBytes;
+  const pct = capacityBytes > 0 ? Math.min(1, usedBytes / capacityBytes) : 0;
+  const label = `${fmtGb(usedBytes)} / ${fmtGb(capacityBytes)} ${t.disc.gb}`;
   return (
-    <div className="disc" role="img" aria-label={`${discType}: ${fmt(usedGb)} / ${fmt(cap)} ${t.disc.gb}`}>
+    <div className="disc" role="img" aria-label={`${discType}: ${label}`}>
       <svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true">
         <circle cx="26" cy="26" r="21" fill="none" stroke="#26262B" strokeWidth="5" />
         {pct > 0 && (
@@ -32,7 +28,7 @@ export function DiscRing({ usedGb, discType }: { usedGb: number; discType: "DVD-
       <div>
         <div className="t">{discType}</div>
         <div className="mono muted" style={{ fontSize: 12 }}>
-          {fmt(usedGb)} / {fmt(cap)} {t.disc.gb}
+          {label}
         </div>
       </div>
     </div>

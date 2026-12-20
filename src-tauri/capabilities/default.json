@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Базові дозволи головного вікна",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:default"]
 }

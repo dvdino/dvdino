@@ -1,14 +1,16 @@
 # Перевіряє, що вбудовані інструменти працюють самі по собі на чистій Windows
 # (без MSYS2 у PATH) і разом складаються в справжній DVD:
-#   тестове відео → меню з кнопкою (spumux) → VIDEO_TS (dvdauthor) → ISO (xorriso).
+#   тестове відео → меню з кнопкою (spumux) → VIDEO_TS (dvdauthor) → ISO (IMAPI2FS, сама Windows).
 #
-#   pwsh scripts/smoke-test-tools.ps1 -Tools src-tauri/tools -Work smoke
+#   pwsh scripts/smoke-test-tools.ps1 -Tools src-tauri/tools -Work smoke -IsoTool src-tauri/target/release/dvdino-iso.exe
 param(
   [Parameter(Mandatory = $true)][string]$Tools,
-  [Parameter(Mandatory = $true)][string]$Work
+  [Parameter(Mandatory = $true)][string]$Work,
+  [Parameter(Mandatory = $true)][string]$IsoTool
 )
 $ErrorActionPreference = "Stop"
 $Tools = (Resolve-Path $Tools).Path
+$IsoTool = (Resolve-Path $IsoTool).Path
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 $Work = (Resolve-Path $Work).Path
 Set-Location $Work
@@ -36,7 +38,6 @@ $v = cmd /c "ffmpeg -hide_banner -version 2>&1" | Out-String;   Need ($v -match 
 $v = cmd /c "ffprobe -hide_banner -version 2>&1" | Out-String;  Need ($v -match "ffprobe version") "ffprobe запускається"
 $v = cmd /c "dvdauthor -h 2>&1" | Out-String;                   Need ($v -match "version") "dvdauthor запускається"
 $v = cmd /c "spumux -h 2>&1" | Out-String;                      Need ($v -match "version") "spumux запускається"
-$v = cmd /c "xorriso -version 2>&1" | Out-String;               Need ($v -match "xorriso") "xorriso запускається"
 
 # 2. Тестове відео (5 с, PAL, MPEG-2 + AC-3)
 Run "Відео" "ffmpeg -hide_banner -y -f lavfi -i testsrc2=size=720x576:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 5 -target pal-dvd -aspect 4:3 -c:a ac3 -b:a 192k title.mpg" | Out-Null
@@ -89,10 +90,32 @@ Run "dvdauthor" "dvdauthor -o dvd -x dvd.xml" | Out-Null
 Need (Test-Path dvd/VIDEO_TS/VIDEO_TS.IFO) "dvdauthor створив VIDEO_TS"
 Need (Test-Path dvd/VIDEO_TS/VTS_01_1.VOB) "у VIDEO_TS є відео"
 
-# 5. ISO-образ. Увага: xorriso не вміє UDF, тож це ISO 9660 лише для перевірки (VLC його відкриє).
-#    Для справжніх DVD-плеєрів потрібен UDF 1.02 — це вирішується на етапі 2.
-Run "xorriso" "xorriso -as mkisofs -iso-level 3 -V DVDINO_TEST -o dvdino-test.iso dvd" | Out-Null
-Need ((Test-Path dvdino-test.iso) -and (Get-Item dvdino-test.iso).Length -gt 100000) "xorriso створив ISO"
+# 5. ISO-образ засобами Windows (IMAPI2FS: ISO 9660 + UDF 1.02) — так само, як у програмі.
+Write-Host "::group::IMAPI2FS"
+& $IsoTool iso (Join-Path $Work "dvd") (Join-Path $Work "dvdino-test.iso") --label "DVDINO TEST" | Out-Host
+$code = $LASTEXITCODE
+Write-Host "::endgroup::"
+Need ($code -eq 0 -and (Test-Path dvdino-test.iso) -and (Get-Item dvdino-test.iso).Length -gt 100000) "IMAPI2FS створив ISO"
+
+# 6. Образ відкривається як диск, і в ньому ті самі файли VIDEO_TS
+$iso = (Resolve-Path dvdino-test.iso).Path
+$img = Mount-DiskImage -ImagePath $iso -PassThru
+try {
+  $letter = ($img | Get-Volume).DriveLetter
+  Need ([bool]$letter) "ISO підключається як диск"
+  foreach ($f in Get-ChildItem dvd/VIDEO_TS) {
+    $g = Get-Item "${letter}:\VIDEO_TS\$($f.Name)" -ErrorAction SilentlyContinue
+    Need ($g -and $g.Length -eq $f.Length) "в ISO є $($f.Name) того самого розміру"
+  }
+  $fs = (Get-Volume -DriveLetter $letter).FileSystem
+  Write-Host "Файлова система образу: $fs"
+  Need ($fs -match "UDF") "образ має файлову систему UDF"
+} finally {
+  Dismount-DiskImage -ImagePath $iso | Out-Null
+}
+
+# 7. Список приводів через IMAPI2 не падає (на сервері CI приводів немає — це нормально)
+& $IsoTool drives | Out-Host
 
 Get-ChildItem dvd/VIDEO_TS | Format-Table Name, Length
 Write-Host "Усі інструменти працюють на Windows і разом роблять DVD."

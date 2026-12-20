@@ -1,0 +1,156 @@
+// Дії над проєктом і збіркою.
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import * as api from "./api";
+import { fromInfo, getState, readyVideos, uid, update, type Video } from "./store";
+import { t } from "../i18n/uk";
+
+const VIDEO_EXT = ["mp4", "mov", "mkv", "avi", "m4v", "mpg", "mpeg", "m2ts", "mts", "ts", "wmv", "webm", "flv", "3gp", "vob", "dv"];
+
+export function isVideoPath(p: string) {
+  const ext = p.split(".").pop()?.toLowerCase() ?? "";
+  return VIDEO_EXT.includes(ext);
+}
+
+/** Додає відео за шляхами: спершу рядки «Читаю файл…», потім справжні дані. */
+export async function addPaths(paths: string[]) {
+  const list = paths.filter(isVideoPath);
+  if (!list.length) return;
+  const placeholders: Video[] = list.map((p) => ({
+    id: uid(),
+    path: p,
+    name: p.split(/[\\/]/).pop() ?? p,
+    duration: 0,
+    chapters: 1,
+    defaultChapters: 1,
+    hasAudio: true,
+    thumb: null,
+    loading: true,
+  }));
+  update((s) => ({ videos: [...s.videos, ...placeholders] }));
+  const results = await api.probeVideos(list);
+  update((s) => ({
+    videos: s.videos.map((v) => {
+      const i = placeholders.findIndex((x) => x.id === v.id);
+      if (i < 0) return v;
+      const r = results[i];
+      if (!r || !r.info) return { ...v, loading: false, error: r?.error ?? "Не вдалося прочитати файл" };
+      return fromInfo(r.info, r.defaultChapters, v.id);
+    }),
+  }));
+}
+
+export async function pickVideos() {
+  const r = await open({ multiple: true, title: t.pages.project.pickTitle, filters: [{ name: t.pages.project.videoFilter, extensions: VIDEO_EXT }] });
+  if (!r) return;
+  await addPaths(Array.isArray(r) ? r : [r]);
+}
+
+export function removeVideo(id: string) {
+  update((s) => ({ videos: s.videos.filter((v) => v.id !== id) }));
+}
+
+export function setChapters(id: string, n: number) {
+  const c = Math.max(1, Math.min(99, Math.round(n) || 1));
+  update((s) => ({ videos: s.videos.map((v) => (v.id === id ? { ...v, chapters: c } : v)) }));
+}
+
+export async function refreshPlan() {
+  const s = getState();
+  const plan = await api.planDisc(readyVideos(s).map((v) => v.duration), s.disc, s.quality);
+  update({ plan });
+}
+
+export async function refreshDrives() {
+  if (!api.inApp()) return;
+  update({ drivesBusy: true });
+  try {
+    const drives = await api.listDrives();
+    const s = getState();
+    const keep = drives.find((d) => d.id === s.driveId);
+    update({ drives, driveId: keep ? keep.id : (drives[0]?.id ?? null) });
+  } catch (e) {
+    update({ drives: [] });
+    console.error(e);
+  } finally {
+    update({ drivesBusy: false });
+  }
+}
+
+const safeName = (s: string) => (s.trim() || "DVDino").replace(/[\\/:*?"<>|]+/g, " ").trim();
+
+export async function chooseIsoPath(): Promise<string | null> {
+  const s = getState();
+  const r = await save({
+    title: t.pages.burn.modeIso,
+    defaultPath: s.isoPath || `${safeName(s.name)}.iso`,
+    filters: [{ name: t.pages.burn.isoFilter, extensions: ["iso"] }],
+  });
+  if (!r) return null;
+  const p = r.toLowerCase().endsWith(".iso") ? r : `${r}.iso`;
+  update({ isoPath: p });
+  return p;
+}
+
+export async function chooseFolder(): Promise<string | null> {
+  const r = await open({ directory: true, title: t.pages.burn.modeFolder, defaultPath: getState().folderPath || undefined });
+  if (!r || Array.isArray(r)) return null;
+  update({ folderPath: r });
+  return r;
+}
+
+export async function startBuild() {
+  const s = getState();
+  let output: api.BuildRequest["output"];
+  if (s.mode === "disc") {
+    if (!s.driveId) return;
+    let alsoIso: string | null = null;
+    if (s.alsoIso) {
+      alsoIso = s.isoPath || (await chooseIsoPath());
+      if (!alsoIso) return;
+    }
+    output = { kind: "disc", driveId: s.driveId, verify: s.verify, alsoIso };
+  } else if (s.mode === "iso") {
+    const p = s.isoPath || (await chooseIsoPath());
+    if (!p) return;
+    output = { kind: "iso", path: p };
+  } else {
+    const p = s.folderPath || (await chooseFolder());
+    if (!p) return;
+    output = { kind: "folder", path: p };
+  }
+  const req: api.BuildRequest = {
+    name: s.name.trim() || t.untitled,
+    videos: readyVideos(s).map((v) => ({ path: v.path, name: v.name, duration: v.duration, chapters: v.chapters, hasAudio: v.hasAudio })),
+    standard: s.standard,
+    disc: s.disc,
+    quality: s.quality,
+    output,
+  };
+  update({ build: "running", progress: null, done: null, log: [] });
+  try {
+    await api.startBuild(req);
+  } catch (e) {
+    update({ build: "done", done: { ok: false, cancelled: false, error: String(e), output: null } });
+  }
+}
+
+export async function cancelBuild() {
+  const step = getState().progress?.step;
+  if (step === "burn" || step === "verify") {
+    const yes = api.MOCK || (await ask(t.pages.burn.cancelBurnQ, { title: t.pages.burn.cancelTitle, kind: "warning" }));
+    if (!yes) return;
+  }
+  await api.cancelBuild();
+}
+
+/** Підписка на події збірки — один раз на запуск програми. */
+export async function wireBuildEvents() {
+  return api.onBuildEvents({
+    progress: (p) => update({ progress: p, build: "running" }),
+    log: (l) => update((s) => ({ log: [...s.log.slice(-400), l] })),
+    done: (d) => {
+      update({ build: "done", done: d });
+      if (getState().mode === "disc") void refreshDrives();
+    },
+  });
+}

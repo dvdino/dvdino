@@ -1,6 +1,6 @@
 # Збирає DVDino для Windows.
-#  1) tools-windows — dvdauthor/spumux (з коду), xorriso (MSYS2), FFmpeg (готова збірка)
-#     і перевіряє, що разом вони роблять справжній DVD-образ.
+#  1) tools-windows — dvdauthor/spumux (з коду), FFmpeg (готова збірка) і перевіряє,
+#     що разом із IMAPI2FS самої Windows вони роблять справжній DVD-образ.
 #  2) app-windows  — інсталятор DVDino .exe з цими інструментами всередині.
 #  3) check        — швидка перевірка коду на Linux (TypeScript + Rust-тести).
 # Тег v* (наприклад v0.1.0) додатково створює чернетку випуску на GitHub.
@@ -49,7 +49,7 @@ jobs:
             mingw-w64-ucrt-x86_64-freetype
             mingw-w64-ucrt-x86_64-libiconv
 
-      - name: Зібрати dvdauthor, spumux, xorriso
+      - name: Зібрати dvdauthor і spumux
         if: steps.cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
         run: bash scripts/build-tools-windows.sh src-tauri/tools
@@ -61,9 +61,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/fetch-ffmpeg-windows.ps1 -Out src-tauri/tools
 
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: dvdino-iso
+
+      - name: Утиліта dvdino-iso (той самий код ISO і запису, що в програмі)
+        working-directory: src-tauri
+        run: cargo build --release --locked -p dvdino-imapi --bin dvdino-iso
+
       - name: Перевірка — інструменти роблять DVD без MSYS2
         shell: pwsh
-        run: ./scripts/smoke-test-tools.ps1 -Tools src-tauri/tools -Work smoke
+        run: ./scripts/smoke-test-tools.ps1 -Tools src-tauri/tools -Work smoke -IsoTool src-tauri/target/release/dvdino-iso.exe
 
       - name: Результат перевірки (ISO для перегляду у VLC)
         if: always()
@@ -164,17 +175,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - name: Системні бібліотеки для Tauri
+      - name: Системні бібліотеки для Tauri і програми для наскрізного тесту
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev ffmpeg dvdauthor genisoimage
       - run: npm ci
       - run: npm run build
       - name: Rust — тести і clippy
         working-directory: src-tauri
         run: |
-          cargo test
-          cargo clippy --all-targets -- -D warnings
+          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Rust — код IMAPI2 для Windows компілюється без попереджень
+        working-directory: src-tauri
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo clippy -p dvdino-imapi --target x86_64-pc-windows-gnu --all-targets --locked -- -D warnings

@@ -1,4 +1,5 @@
 //! Пошук і перевірка вбудованих консольних інструментів.
+//! ISO-образ і запис диска у Windows роблять служби самої системи (див. крейт `dvdino-imapi`).
 //!
 //! У зібраній програмі інструменти лежать у папці `tools` поруч із ресурсами
 //! програми (їх кладе туди GitHub Actions). Під час розробки на Linux, якщо
@@ -33,7 +34,9 @@ const TOOLS: &[Tool] = &[
     Tool { id: "ffprobe", name: "FFprobe", exe: "ffprobe", args: &["-hide_banner", "-version"], marker: "version" },
     Tool { id: "dvdauthor", name: "dvdauthor", exe: "dvdauthor", args: &["-h"], marker: "version" },
     Tool { id: "spumux", name: "spumux", exe: "spumux", args: &["-h"], marker: "version" },
-    Tool { id: "xorriso", name: "xorriso", exe: "xorriso", args: &["-version"], marker: "xorriso" },
+    // ISO у Windows робить сама система (IMAPI2FS), тож окрема програма потрібна лише в Linux.
+    #[cfg(not(windows))]
+    Tool { id: "genisoimage", name: "genisoimage", exe: "genisoimage", args: &["-version"], marker: "genisoimage" },
 ];
 
 /// Папка `tools` усередині встановленої програми (якщо вона існує).
@@ -156,6 +159,10 @@ mod tests {
     #[test]
     fn lists_all_tools() {
         let ids: Vec<_> = check_all(None).into_iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["ffmpeg", "ffprobe", "dvdauthor", "spumux", "xorriso"]);
+        let mut want = vec!["ffmpeg", "ffprobe", "dvdauthor", "spumux"];
+        if !cfg!(windows) {
+            want.push("genisoimage");
+        }
+        assert_eq!(ids, want);
     }
 }

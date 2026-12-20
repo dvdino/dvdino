@@ -8,7 +8,6 @@ are listed in `tools/BUILD-INFO.txt`.
 |---|---|---|---|
 | FFmpeg, FFprobe | FFmpeg developers | GPL (static GPL build by BtbN/FFmpeg-Builds) | https://ffmpeg.org · https://github.com/BtbN/FFmpeg-Builds |
 | dvdauthor, spumux | Scott Smith, Lawrence D'Oliveiro and contributors | GPL-2.0-or-later | https://github.com/ldo/dvdauthor — built with a small Windows patch: `scripts/patches/dvdauthor-windows.patch` |
-| xorriso | Thomas Schmitt and the libburnia project | GPL-3.0-or-later | https://www.gnu.org/software/xorriso/ (MSYS2 package) |
 | MSYS2 runtime and libraries | MSYS2 / Cygwin projects and others | various open-source licenses | https://www.msys2.org |
 
 Fonts bundled in the interface: Manrope and JetBrains Mono — SIL Open Font License 1.1.

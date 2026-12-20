@@ -1,0 +1,25 @@
+[package]
+name = "dvdino-imapi"
+version = "0.1.0"
+description = "DVDino: ISO-образ (IMAPI2FS) і запис диска (IMAPI2) на Windows"
+license = "GPL-3.0-only"
+edition = "2021"
+rust-version = "1.80"
+publish = false
+
+[[bin]]
+name = "dvdino-iso"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Imapi",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Ole",
+  "Win32_System_Variant",
+  "Win32_UI_Shell",
+] }
+windows-core = "0.62"
