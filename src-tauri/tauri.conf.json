@@ -32,8 +32,8 @@
     "publisher": "DVDino",
     "copyright": "DVDino contributors · GPL-3.0",
     "category": "Video",
-    "shortDescription": "DVD-Video з меню",
-    "longDescription": "DVDino — безкоштовна офлайн-програма з відкритим кодом, яка робить DVD-Video з меню і записує його на диск.",
+    "shortDescription": "DVD-Video with menus",
+    "longDescription": "DVDino is a free, offline, open-source app that makes DVD-Video with menus and burns it to disc.",
     "license": "GPL-3.0-only",
     "licenseFile": "../LICENSE",
     "icon": [

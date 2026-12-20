@@ -121,7 +121,7 @@ export async function listDrives(): Promise<Drive[]> {
   if (MOCK) {
     await new Promise((r) => setTimeout(r, 300));
     return [
-      { id: "mock", letter: "E:", name: "DVD-RW привід", media: "dvd", kind: "DVD-R", dualLayer: false, rewritable: false, blank: true, freeBytes: 4_700_372_992 },
+      { id: "mock", letter: "E:", name: "DVD-RW drive", media: "dvd", kind: "DVD-R", dualLayer: false, rewritable: false, blank: true, freeBytes: 4_700_372_992 },
     ];
   }
   return invoke<Drive[]>("list_drives");

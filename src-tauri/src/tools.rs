@@ -95,7 +95,7 @@ fn check_one(dir: Option<&Path>, tool: &Tool) -> ToolStatus {
         error: None,
     };
     let Some(path) = resolve(dir, tool.exe) else {
-        st.error = Some(format!("{} не знайдено", exe_name(tool.exe)));
+        st.error = Some(format!("{} not found", exe_name(tool.exe)));
         return st;
     };
     st.path = Some(path.display().to_string());
@@ -128,14 +128,14 @@ fn check_one(dir: Option<&Path>, tool: &Tool) -> ToolStatus {
                 None => {
                     let first = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
                     st.error = Some(format!(
-                        "запустився, але без версії (код {:?}): {}",
+                        "started, but showed no version (code {:?}): {}",
                         o.status.code(),
                         first.chars().take(120).collect::<String>()
                     ));
                 }
             }
         }
-        Err(e) => st.error = Some(format!("не запускається: {e}")),
+        Err(e) => st.error = Some(format!("doesn't start: {e}")),
     }
     st
 }

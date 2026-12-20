@@ -135,7 +135,7 @@ async fn list_drives() -> Result<Vec<DriveInfo>, String> {
 fn start_build(app: tauri::AppHandle, state: tauri::State<BuildState>, req: job::BuildRequest) -> Result<(), String> {
     let mut slot = state.cancel.lock().map_err(|e| e.to_string())?;
     if slot.is_some() {
-        return Err("Збірка вже триває".into());
+        return Err("A build is already running".into());
     }
     job::validate(&req)?;
     let cancel = Arc::new(AtomicBool::new(false));
@@ -192,5 +192,5 @@ pub fn run() {
             cancel_build
         ])
         .run(tauri::generate_context!())
-        .expect("DVDino не змогла запуститися");
+        .expect("DVDino couldn't start");
 }

@@ -8,7 +8,7 @@ import { ProjectPage } from "./pages/ProjectPage";
 import { BurnPage } from "./pages/BurnPage";
 import { addPaths, isVideoPath, refreshPlan, wireBuildEvents } from "./lib/actions";
 import { readyVideos, useStore } from "./lib/store";
-import { t } from "./i18n/uk";
+import { t } from "./i18n";
 
 export function App() {
   // ?view=settings — лише для розробки, щоб відкрити потрібний розділ одразу.

@@ -159,7 +159,7 @@ impl Ctx {
     }
 }
 
-pub const CANCELLED: &str = "Скасовано";
+pub const CANCELLED: &str = "Cancelled";
 
 /// Тимчасова папка збірки; видаляється, щойно збірка завершилася (і з помилкою теж).
 struct WorkDir(PathBuf);
@@ -195,7 +195,7 @@ fn run_lines(ctx: &Ctx, mut cmd: std::process::Command, mut on_line: impl FnMut(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Не вдалося запустити програму: {e}"))?;
+        .map_err(|e| format!("Couldn't start the program: {e}"))?;
     // stderr читаємо в окремому потоці, щоб жоден канал не заблокувався.
     let tail = Arc::new(Mutex::new(Vec::<String>::new()));
     let err = child.stderr.take().map(|s| {
@@ -235,12 +235,12 @@ fn run_lines(ctx: &Ctx, mut cmd: std::process::Command, mut on_line: impl FnMut(
         Ok(tail)
     } else {
         let last = tail.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
-        Err(format!("код {:?}: {}", status.code(), last))
+        Err(format!("exit code {:?}: {}", status.code(), last))
     }
 }
 
 fn encode(ctx: &Ctx, work: &Path, req: &BuildRequest, kbps: u32) -> Result<Vec<String>, String> {
-    let ffmpeg = tools::resolve(ctx.dir.as_deref(), "ffmpeg").ok_or("FFmpeg не знайдено")?;
+    let ffmpeg = tools::resolve(ctx.dir.as_deref(), "ffmpeg").ok_or("FFmpeg not found")?;
     let total: f64 = req.videos.iter().map(|v| v.duration).sum::<f64>().max(1.0);
     let mut before = 0.0;
     let mut files = Vec::new();
@@ -248,7 +248,7 @@ fn encode(ctx: &Ctx, work: &Path, req: &BuildRequest, kbps: u32) -> Result<Vec<S
         ctx.check()?;
         let file = format!("t{:02}.mpg", i + 1);
         let out = work.join(&file);
-        ctx.log(format!("— Перекодування {} з {}: {}", i + 1, req.videos.len(), v.name));
+        ctx.log(format!("— Converting {} of {}: {}", i + 1, req.videos.len(), v.name));
         ctx.progress(Step::Encode, before / total * 100.0, i + 1, &v.name);
         let args = dvd::ffmpeg_args(&v.path, &out.to_string_lossy(), req.standard, kbps, v.has_audio);
         let mut cmd = tools::command(&ffmpeg);
@@ -263,7 +263,7 @@ fn encode(ctx: &Ctx, work: &Path, req: &BuildRequest, kbps: u32) -> Result<Vec<S
                 }
             }
         })
-        .map_err(|e| format!("Не вдалося перекодувати «{}» ({e})", v.name))?;
+        .map_err(|e| format!("Couldn't convert “{}” ({e})", v.name))?;
         before += v.duration;
         files.push(file);
     }
@@ -272,8 +272,8 @@ fn encode(ctx: &Ctx, work: &Path, req: &BuildRequest, kbps: u32) -> Result<Vec<S
 }
 
 fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String]) -> Result<PathBuf, String> {
-    let dvdauthor = tools::resolve(ctx.dir.as_deref(), "dvdauthor").ok_or("dvdauthor не знайдено")?;
-    ctx.log("— Створення структури DVD (VIDEO_TS)");
+    let dvdauthor = tools::resolve(ctx.dir.as_deref(), "dvdauthor").ok_or("dvdauthor not found")?;
+    ctx.log("— Building the DVD structure (VIDEO_TS)");
     ctx.progress(Step::Author, 0.0, 0, "");
     let titles: Vec<AuthorTitle> = req
         .videos
@@ -283,14 +283,14 @@ fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String]) -> Resul
         .collect();
     // Лише відносні імена латиницею: dvdauthor на Windows не любить кирилицю в шляхах.
     std::fs::write(work.join("dvd.xml"), dvd::dvdauthor_xml("dvd", req.standard, &titles))
-        .map_err(|e| format!("Не вдалося записати dvd.xml: {e}"))?;
+        .map_err(|e| format!("Couldn't write dvd.xml: {e}"))?;
     let mut cmd = tools::command(&dvdauthor);
     cmd.current_dir(work).args(["-x", "dvd.xml"]);
     cmd.env("VIDEO_FORMAT", if req.standard == Standard::Pal { "PAL" } else { "NTSC" });
-    run_lines(ctx, cmd, |l| ctx.log(l.to_string())).map_err(|e| format!("dvdauthor не зміг скласти диск ({e})"))?;
+    run_lines(ctx, cmd, |l| ctx.log(l.to_string())).map_err(|e| format!("dvdauthor couldn't build the disc ({e})"))?;
     let out = work.join("dvd");
     if !out.join("VIDEO_TS").join("VIDEO_TS.IFO").is_file() {
-        return Err("dvdauthor завершився, але VIDEO_TS не зʼявилася".into());
+        return Err("dvdauthor finished, but VIDEO_TS wasn't created".into());
     }
     // Проміжні файли більше не потрібні — звільняємо місце.
     for f in files {
@@ -301,7 +301,7 @@ fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String]) -> Resul
 }
 
 fn make_iso(ctx: &Ctx, dvd_dir: &Path, out: &Path, req: &BuildRequest) -> Result<(), String> {
-    ctx.log(format!("— ISO-образ: {}", out.display()));
+    ctx.log(format!("— ISO image: {}", out.display()));
     ctx.progress(Step::Iso, 0.0, 0, "");
     let label = dvdino_imapi::volume_label(&req.name);
     if cfg!(windows) {
@@ -315,7 +315,7 @@ fn make_iso(ctx: &Ctx, dvd_dir: &Path, out: &Path, req: &BuildRequest) -> Result
         })
         .map_err(|e| if ctx.cancelled() { CANCELLED.to_string() } else { format!("ISO: {e}") })?;
     } else {
-        let gi = tools::resolve(ctx.dir.as_deref(), "genisoimage").ok_or("genisoimage не знайдено")?;
+        let gi = tools::resolve(ctx.dir.as_deref(), "genisoimage").ok_or("genisoimage not found")?;
         let mut cmd = tools::command(&gi);
         cmd.args(["-dvd-video", "-quiet", "-V", &label, "-o"]).arg(out).arg(dvd_dir);
         run_lines(ctx, cmd, |l| ctx.log(l.to_string())).map_err(|e| format!("genisoimage ({e})"))?;
@@ -325,10 +325,10 @@ fn make_iso(ctx: &Ctx, dvd_dir: &Path, out: &Path, req: &BuildRequest) -> Result
 }
 
 fn burn(ctx: &Ctx, dvd_dir: &Path, drive_id: &str, verify: bool, req: &BuildRequest) -> Result<(), String> {
-    ctx.log("— Запис диска");
+    ctx.log("— Burning the disc");
     ctx.progress(Step::Burn, 0.0, 0, "");
     if !cfg!(windows) {
-        return Err("Запис диска в Linux зʼявиться у версії 2. Збережіть ISO-образ.".into());
+        return Err("Burning discs on Linux comes in version 2. Save an ISO image instead.".into());
     }
     let opts = dvdino_imapi::BurnOptions { volume: dvdino_imapi::volume_label(&req.name), verify, eject: true };
     // Звіт з потоку IMAPI2: ці дані потрібні всередині колбека, тож клонуємо.
@@ -341,9 +341,9 @@ fn burn(ctx: &Ctx, dvd_dir: &Path, drive_id: &str, verify: bool, req: &BuildRequ
         let c = Ctx { dir: None, cancel: Arc::new(AtomicBool::new(false)), report: report.clone(), steps: steps.clone(), disc, started, items };
         let pct = if p.total > 0 { p.done as f64 / p.total as f64 * 100.0 } else { 0.0 };
         match p.stage {
-            dvdino_imapi::BurnStage::Preparing => c.progress(Step::Burn, 0.0, 0, "Підготовка диска"),
+            dvdino_imapi::BurnStage::Preparing => c.progress(Step::Burn, 0.0, 0, "Preparing the disc"),
             dvdino_imapi::BurnStage::Writing => c.progress(Step::Burn, pct * 0.97, 0, ""),
-            dvdino_imapi::BurnStage::Finishing => c.progress(Step::Burn, 99.0, 0, "Закриття диска"),
+            dvdino_imapi::BurnStage::Finishing => c.progress(Step::Burn, 99.0, 0, "Closing the disc"),
             dvdino_imapi::BurnStage::Verifying => {
                 if steps.contains(&Step::Verify) {
                     c.progress(Step::Verify, 50.0, 0, "")
@@ -381,28 +381,28 @@ fn move_dir(from: &Path, to: &Path) -> Result<(), String> {
 /// Перевірки до старту, щоб не перекодовувати годину і лише тоді дізнатися про проблему.
 pub fn validate(req: &BuildRequest) -> Result<dvd::Plan, String> {
     if req.videos.is_empty() {
-        return Err("Додайте хоча б одне відео".into());
+        return Err("Add at least one video".into());
     }
     for v in &req.videos {
         if !Path::new(&v.path).is_file() {
-            return Err(format!("Файл не знайдено: {}", v.path));
+            return Err(format!("File not found: {}", v.path));
         }
     }
     let durations: Vec<f64> = req.videos.iter().map(|v| v.duration).collect();
     let plan = dvd::plan(&durations, req.disc, req.quality);
     if !plan.fits {
-        return Err("Відео не вміщуються на диск. Оберіть DVD-9 або компактну якість, чи приберіть частину відео".into());
+        return Err("The videos don't fit on the disc. Choose DVD-9 or Compact quality, or remove some videos".into());
     }
     match &req.output {
         Output::Folder { path } => {
             let p = Path::new(path);
             if p.join("VIDEO_TS").exists() {
-                return Err("У вибраній папці вже є VIDEO_TS. Оберіть порожню папку".into());
+                return Err("The chosen folder already has VIDEO_TS. Choose an empty folder".into());
             }
         }
         Output::Iso { path } | Output::Disc { also_iso: Some(path), .. } => {
             if path.trim().is_empty() {
-                return Err("Вкажіть, куди зберегти ISO-образ".into());
+                return Err("Choose where to save the ISO image".into());
             }
         }
         Output::Disc { .. } => {}
@@ -425,14 +425,14 @@ pub fn run(dir: Option<PathBuf>, req: BuildRequest, cancel: Arc<AtomicBool>, rep
     let cancelled = ctx.cancelled() || r.as_ref().err().is_some_and(|e| e == CANCELLED);
     match r {
         Ok(output) => {
-            ctx.log("— Готово");
+            ctx.log("— Done");
             Done { ok: true, cancelled: false, error: None, output }
         }
         Err(e) => {
             if cancelled {
-                ctx.log("— Скасовано");
+                ctx.log("— Cancelled");
             } else {
-                ctx.log(format!("ПОМИЛКА: {e}"));
+                ctx.log(format!("ERROR: {e}"));
             }
             Done { ok: false, cancelled, error: (!cancelled).then_some(e), output: None }
         }
@@ -442,7 +442,7 @@ pub fn run(dir: Option<PathBuf>, req: BuildRequest, cancel: Arc<AtomicBool>, rep
 fn run_inner(ctx: &Ctx, req: &BuildRequest) -> Result<Option<String>, String> {
     let plan = validate(req)?;
     ctx.log(format!(
-        "DVDino: {} відео, {} · {:?}, відео {} кбіт/с, ≈ {:.2} ГБ",
+        "DVDino: {} video(s), {} · {:?}, video {} kbit/s, ≈ {:.2} GB",
         req.videos.len(),
         if req.disc == DiscType::Dvd5 { "DVD-5" } else { "DVD-9" },
         req.standard,
@@ -453,14 +453,14 @@ fn run_inner(ctx: &Ctx, req: &BuildRequest) -> Result<Option<String>, String> {
     let base = std::env::temp_dir().join("DVDino");
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let work = WorkDir(base.join(format!("job-{stamp}")));
-    std::fs::create_dir_all(&work.0).map_err(|e| format!("Не вдалося створити тимчасову папку: {e}"))?;
+    std::fs::create_dir_all(&work.0).map_err(|e| format!("Couldn't create the temporary folder: {e}"))?;
 
     if let Some(free) = dvdino_imapi::free_space(&work.0) {
         // Перекодовані файли + VIDEO_TS одночасно, плюс запас.
         let need = plan.total_bytes * 2 + 512 * 1024 * 1024;
         if free < need {
             return Err(format!(
-                "Замало місця на диску з тимчасовими файлами ({}): потрібно ≈ {:.1} ГБ, вільно {:.1} ГБ",
+                "Not enough space on the drive with temporary files ({}): needs ≈ {:.1} GB, free {:.1} GB",
                 work.0.display(),
                 need as f64 / (1u64 << 30) as f64,
                 free as f64 / (1u64 << 30) as f64
@@ -475,7 +475,7 @@ fn run_inner(ctx: &Ctx, req: &BuildRequest) -> Result<Option<String>, String> {
     let cap = req.disc.capacity_bytes();
     if actual + actual / 100 > cap {
         return Err(format!(
-            "Після перекодування відео займають {:.2} ГБ — це більше, ніж вміщує {}. Оберіть «Компактну» якість або DVD-9",
+            "After converting, the videos take {:.2} GB — more than {} holds. Choose Compact quality or DVD-9",
             actual as f64 / (1u64 << 30) as f64,
             if req.disc == DiscType::Dvd5 { "DVD-5" } else { "DVD-9" }
         ));
@@ -486,11 +486,11 @@ fn run_inner(ctx: &Ctx, req: &BuildRequest) -> Result<Option<String>, String> {
     match &req.output {
         Output::Folder { path } => {
             let target = Path::new(path);
-            std::fs::create_dir_all(target).map_err(|e| format!("Не вдалося створити папку: {e}"))?;
+            std::fs::create_dir_all(target).map_err(|e| format!("Couldn't create the folder: {e}"))?;
             for sub in ["VIDEO_TS", "AUDIO_TS"] {
                 let from = dvd_dir.join(sub);
                 if from.exists() {
-                    move_dir(&from, &target.join(sub)).map_err(|e| format!("Не вдалося зберегти {sub}: {e}"))?;
+                    move_dir(&from, &target.join(sub)).map_err(|e| format!("Couldn't save {sub}: {e}"))?;
                 }
             }
             Ok(Some(target.join("VIDEO_TS").to_string_lossy().to_string()))

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { t } from "../i18n/uk";
+import { t } from "../i18n";
 import { inApp, type Mode, type Step } from "../lib/api";
 import { cancelBuild, chooseFolder, chooseIsoPath, refreshDrives, startBuild } from "../lib/actions";
 import { fmtDur, fmtGb, fmtNum, readyVideos, update, useStore, VIDEO_COLORS } from "../lib/store";
@@ -58,7 +58,7 @@ function stepsFor(mode: Mode, verify: boolean, alsoIso: boolean): Step[] {
   return ["encode", "author", ...(alsoIso ? (["iso"] as Step[]) : []), "burn", ...(verify ? (["verify"] as Step[]) : [])];
 }
 
-const mins = (s: number) => (s < 90 ? `${Math.max(1, Math.round(s))} с` : `${Math.round(s / 60)} хв`);
+const mins = (s: number) => (s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);
 
 export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
   const s = useStore((x) => x);

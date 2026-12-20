@@ -1,4 +1,4 @@
-import { t } from "../i18n/uk";
+import { t } from "../i18n";
 
 type Props = { title: string; soonTitle: string; soonText: string; stage: number };
 

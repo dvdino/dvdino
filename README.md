@@ -16,7 +16,7 @@ menu, press *Burn*. It is meant for people who keep their videos on physical med
 are either outdated, Linux-only or paid.
 
 - Windows first (v1), Linux in v2. macOS is not planned.
-- Interface in Ukrainian by default; English, Polish and German in v1.
+- Interface in English for now; Ukrainian, Polish and German come back before v1.
 - PAL by default, NTSC on request. DVD-5 and DVD-9, plus ISO image and VIDEO_TS folder.
 - Works fully offline, sends nothing anywhere, reads only the files you choose.
 

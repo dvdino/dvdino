@@ -40,23 +40,23 @@ fn num(v: &Value) -> Option<f64> {
 
 /// Розбирає JSON від `ffprobe -show_format -show_streams`.
 pub fn parse_probe(path: &str, json: &str) -> Result<VideoInfo, String> {
-    let v: Value = serde_json::from_str(json).map_err(|e| format!("ffprobe повернув незрозумілу відповідь: {e}"))?;
+    let v: Value = serde_json::from_str(json).map_err(|e| format!("ffprobe returned an unreadable answer: {e}"))?;
     let streams = v["streams"].as_array().cloned().unwrap_or_default();
     let video = streams
         .iter()
         .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"].as_i64().unwrap_or(0) == 0)
-        .ok_or("У файлі немає відео")?;
+        .ok_or("The file has no video")?;
     let audio = streams.iter().find(|s| s["codec_type"] == "audio");
 
     let duration = num(&v["format"]["duration"])
         .or_else(|| num(&video["duration"]))
         .filter(|d| d.is_finite() && *d > 0.0)
-        .ok_or("Не вдалося дізнатися тривалість відео")?;
+        .ok_or("Couldn't find out the video length")?;
 
     let mut width = video["width"].as_u64().unwrap_or(0) as u32;
     let mut height = video["height"].as_u64().unwrap_or(0) as u32;
     if width == 0 || height == 0 {
-        return Err("Не вдалося дізнатися розмір кадру".into());
+        return Err("Couldn't find out the frame size".into());
     }
     let sar = ratio(video["sample_aspect_ratio"].as_str()).unwrap_or(1.0);
     let mut aspect = f64::from(width) * sar / f64::from(height);
@@ -92,17 +92,17 @@ pub fn parse_probe(path: &str, json: &str) -> Result<VideoInfo, String> {
 }
 
 pub fn probe(dir: Option<&Path>, path: &str) -> Result<VideoInfo, String> {
-    let ffprobe = tools::resolve(dir, "ffprobe").ok_or("FFprobe не знайдено")?;
+    let ffprobe = tools::resolve(dir, "ffprobe").ok_or("FFprobe not found")?;
     let out = tools::command(&ffprobe)
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(path)
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("FFprobe не запускається: {e}"))?;
+        .map_err(|e| format!("FFprobe doesn't start: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let first = err.lines().next().unwrap_or("").trim();
-        return Err(if first.is_empty() { "Це не відеофайл або він пошкоджений".into() } else { format!("Не вдалося прочитати файл: {first}") });
+        return Err(if first.is_empty() { "This isn't a video file or it is damaged".into() } else { format!("Couldn't read the file: {first}") });
     }
     let mut info = parse_probe(path, &String::from_utf8_lossy(&out.stdout))?;
     info.thumb = thumbnail(dir, path, info.duration);

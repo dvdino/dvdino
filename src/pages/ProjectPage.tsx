@@ -1,4 +1,4 @@
-import { t } from "../i18n/uk";
+import { t } from "../i18n";
 import { inApp } from "../lib/api";
 import { pickVideos, removeVideo, setChapters } from "../lib/actions";
 import { chapterEvery, fmtDur, fmtGb, fmtNum, readyVideos, update, useStore } from "../lib/store";

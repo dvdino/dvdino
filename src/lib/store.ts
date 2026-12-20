@@ -68,13 +68,13 @@ function initial(): State {
   // Лише для розробки: ?mock&demo показує проєкт із трьома вигаданими відео.
   if (import.meta.env.DEV && new URLSearchParams(location.search).has("demo")) {
     const v = (id: string, name: string, duration: number, chapters: number): Video => ({
-      id, path: `C:/Відео/${name}`, name, duration, chapters, defaultChapters: chapters, hasAudio: true, thumb: null,
+      id, path: `C:/Videos/${name}`, name, duration, chapters, defaultChapters: chapters, hasAudio: true, thumb: null,
     });
     return {
       ...base,
-      name: "Літо 2025",
-      videos: [v("a", "Весілля Олі та Андрія.mp4", 2533, 9), v("b", "Карпати, літо 2025.mov", 2200, 8), v("c", "Дідова касета VHS.avi", 1332, 5)],
-      isoPath: "D:\\DVD\\Літо 2025.iso",
+      name: "Summer 2025",
+      videos: [v("a", "Olya and Andriy wedding.mp4", 2533, 9), v("b", "Carpathians, summer 2025.mov", 2200, 8), v("c", "Grandpa VHS tape.avi", 1332, 5)],
+      isoPath: "D:\\DVD\\Summer 2025.iso",
     };
   }
   try {
@@ -148,8 +148,8 @@ export const fmtDur = (sec: number) => {
   return (h ? `${h}:${String(m).padStart(2, "0")}` : String(m)) + ":" + String(x).padStart(2, "0");
 };
 export const GB = 1024 ** 3;
-export const fmtGb = (bytes: number) => (bytes / GB).toFixed(2).replace(".", ",");
-export const fmtNum = (n: number, d = 1) => n.toFixed(d).replace(".", ",");
+export const fmtGb = (bytes: number) => (bytes / GB).toFixed(2);
+export const fmtNum = (n: number, d = 1) => n.toFixed(d);
 
 /** Інтервал глав для підпису «кожні N хв». */
 export const chapterEvery = (v: Video) =>

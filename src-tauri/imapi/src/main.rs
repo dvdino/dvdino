@@ -33,30 +33,30 @@ fn main() {
             );
             match r {
                 Ok(()) => {
-                    println!("ISO готовий: {}", args[2]);
+                    println!("ISO ready: {}", args[2]);
                     0
                 }
                 Err(e) => {
-                    eprintln!("Помилка: {e}");
+                    eprintln!("Error: {e}");
                     1
                 }
             }
         }
         Some("drives") => match dvdino_imapi::list_drives() {
             Ok(list) => {
-                println!("Приводів: {}", list.len());
+                println!("Drives: {}", list.len());
                 for d in list {
                     println!("{} {} — {:?}", d.letter, d.name, d.media);
                 }
                 0
             }
             Err(e) => {
-                eprintln!("Помилка: {e}");
+                eprintln!("Error: {e}");
                 1
             }
         },
         _ => {
-            eprintln!("dvdino-iso iso <папка> <вихід.iso> [--dl] [--label НАЗВА]\ndvdino-iso drives");
+            eprintln!("dvdino-iso iso <folder> <out.iso> [--dl] [--label NAME]\ndvdino-iso drives");
             2
         }
     };

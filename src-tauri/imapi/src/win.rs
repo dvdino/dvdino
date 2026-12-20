@@ -54,17 +54,17 @@ fn vb(b: bool) -> VARIANT_BOOL {
 fn explain(e: &windows::core::Error) -> String {
     let code = e.code().0 as u32;
     let text = match code {
-        0xC0AA0202 => "диска немає або привід не може його прочитати",
-        0xC0AA0203 => "привід не підтримує цей тип диска",
-        0xC0AA0205 => "у приводі немає диска",
-        0xC0AA0206 => "привід зайнятий іншою програмою",
-        0xC0AA0208 => "диск захищений від запису",
-        0xC0AA0209 => "диск не порожній — потрібна чиста болванка",
-        0xC0AA020A => "диск закритий для запису",
-        0xC0AA0302 => "запис скасовано",
-        0xC0AA0407 | 0xC0AAB120 | 0xC0AA0408 => "на диску недостатньо місця",
-        0xC0AA020F => "помилка запису — спробуйте іншу болванку або меншу швидкість",
-        0xC0AA0300 => "привід не відповідає",
+        0xC0AA0202 => "no disc, or the drive can't read it",
+        0xC0AA0203 => "the drive doesn't support this kind of disc",
+        0xC0AA0205 => "there is no disc in the drive",
+        0xC0AA0206 => "another program is using the drive",
+        0xC0AA0208 => "the disc is write-protected",
+        0xC0AA0209 => "the disc isn't blank — use a blank disc",
+        0xC0AA020A => "the disc is closed for writing",
+        0xC0AA0302 => "burning cancelled",
+        0xC0AA0407 | 0xC0AAB120 | 0xC0AA0408 => "not enough space on the disc",
+        0xC0AA020F => "write error — try another disc or a lower speed",
+        0xC0AA0300 => "the drive doesn't respond",
         _ => "",
     };
     if text.is_empty() {
@@ -84,18 +84,18 @@ fn build_image(
     volume: &str,
     defaults: impl FnOnce(&IFileSystemImage) -> windows::core::Result<()>,
 ) -> Result<IFileSystemImage, String> {
-    let fsi: IFileSystemImage = create(&MsftFileSystemImage).map_err(err("IMAPI2FS недоступний"))?;
+    let fsi: IFileSystemImage = create(&MsftFileSystemImage).map_err(err("IMAPI2FS is unavailable"))?;
     unsafe {
-        defaults(&fsi).map_err(err("Не вдалося налаштувати образ"))?;
+        defaults(&fsi).map_err(err("Couldn't set up the image"))?;
         // DVD-Video: UDF 1.02 + ISO 9660 (міст), без Joliet.
         fsi.SetFileSystemsToCreate(FsiFileSystems(FsiFileSystemISO9660.0 | FsiFileSystemUDF.0))
-            .map_err(err("Файлова система образу"))?;
+            .map_err(err("Image file system"))?;
         fsi.SetUDFRevision(0x102).map_err(err("UDF 1.02"))?;
-        fsi.SetVolumeName(&BSTR::from(volume)).map_err(err("Назва диска"))?;
-        let root = fsi.Root().map_err(err("Корінь образу"))?;
+        fsi.SetVolumeName(&BSTR::from(volume)).map_err(err("Disc name"))?;
+        let root = fsi.Root().map_err(err("Image root"))?;
         let dir = src.to_string_lossy().to_string();
         root.AddTree(&BSTR::from(dir.as_str()), VARIANT_FALSE)
-            .map_err(err("Не вдалося додати файли диска"))?;
+            .map_err(err("Couldn't add the disc files"))?;
     }
     Ok(fsi)
 }
@@ -111,34 +111,34 @@ pub fn make_iso(
     let _com = Com::init();
     let media = if dual_layer { IMAPI_MEDIA_TYPE_DVDPLUSR_DUALLAYER } else { IMAPI_MEDIA_TYPE_DVDPLUSR };
     let fsi = build_image(src, volume, |f| unsafe { f.ChooseImageDefaultsForMediaType(media) })?;
-    let result = unsafe { fsi.CreateResultImage() }.map_err(err("Не вдалося скласти образ (можливо, не вміщується на диск)"))?;
+    let result = unsafe { fsi.CreateResultImage() }.map_err(err("Couldn't build the image (maybe it doesn't fit on the disc)"))?;
     let (stream, total) = unsafe {
-        let blocks = result.TotalBlocks().map_err(err("Розмір образу"))? as u64;
-        let bs = result.BlockSize().map_err(err("Розмір блоку"))? as u64;
-        (result.ImageStream().map_err(err("Потік образу"))?, blocks * bs)
+        let blocks = result.TotalBlocks().map_err(err("Image size"))? as u64;
+        let bs = result.BlockSize().map_err(err("Block size"))? as u64;
+        (result.ImageStream().map_err(err("Image stream"))?, blocks * bs)
     };
 
     let mut write = || -> Result<(), String> {
-        let f = File::create(out).map_err(|e| format!("Не вдалося створити {}: {e}", out.display()))?;
+        let f = File::create(out).map_err(|e| format!("Couldn't create {}: {e}", out.display()))?;
         let mut w = BufWriter::with_capacity(4 << 20, f);
         let mut buf = vec![0u8; 4 << 20];
         let mut done = 0u64;
         on_progress(0, total);
         loop {
             if cancel.load(Ordering::Relaxed) {
-                return Err("Скасовано".into());
+                return Err("Cancelled".into());
             }
             let mut read = 0u32;
             let hr: HRESULT = unsafe { stream.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut read)) };
-            hr.ok().map_err(err("Читання образу"))?;
+            hr.ok().map_err(err("Reading the image"))?;
             if read == 0 {
                 break;
             }
-            w.write_all(&buf[..read as usize]).map_err(|e| format!("Запис ISO: {e}"))?;
+            w.write_all(&buf[..read as usize]).map_err(|e| format!("Writing the ISO: {e}"))?;
             done += read as u64;
             on_progress(done, total);
         }
-        w.flush().map_err(|e| format!("Запис ISO: {e}"))?;
+        w.flush().map_err(|e| format!("Writing the ISO: {e}"))?;
         Ok(())
     };
     let r = write();
@@ -189,7 +189,7 @@ fn media_name(t: IMAPI_MEDIA_PHYSICAL_TYPE) -> &'static str {
         IMAPI_MEDIA_TYPE_DVDDASHR_DUALLAYER => "DVD-R DL",
         IMAPI_MEDIA_TYPE_DVDPLUSRW_DUALLAYER => "DVD+RW DL",
         IMAPI_MEDIA_TYPE_BDROM | IMAPI_MEDIA_TYPE_BDR | IMAPI_MEDIA_TYPE_BDRE => "Blu-ray",
-        _ => "невідомий диск",
+        _ => "unknown disc",
     }
 }
 
@@ -241,8 +241,8 @@ fn detect_media(recorder: &IDiscRecorder2) -> Media {
 }
 
 fn open_recorder(id: &str) -> Result<IDiscRecorder2, String> {
-    let rec: IDiscRecorder2 = create(&MsftDiscRecorder2).map_err(err("IMAPI2 недоступний"))?;
-    unsafe { rec.InitializeDiscRecorder(&BSTR::from(id)) }.map_err(err("Привід недоступний"))?;
+    let rec: IDiscRecorder2 = create(&MsftDiscRecorder2).map_err(err("IMAPI2 is unavailable"))?;
+    unsafe { rec.InitializeDiscRecorder(&BSTR::from(id)) }.map_err(err("The drive is unavailable"))?;
     Ok(rec)
 }
 
@@ -257,7 +257,7 @@ pub fn free_space(path: &Path) -> Option<u64> {
 
 pub fn list_drives() -> Result<Vec<Drive>, String> {
     let _com = Com::init();
-    let master: IDiscMaster2 = create(&MsftDiscMaster2).map_err(err("Служба запису дисків Windows недоступна"))?;
+    let master: IDiscMaster2 = create(&MsftDiscMaster2).map_err(err("The Windows disc burning service is unavailable"))?;
     let mut out = Vec::new();
     unsafe {
         if !master.IsSupportedEnvironment().map(|v| v.as_bool()).unwrap_or(false) {
@@ -388,19 +388,19 @@ pub fn burn(
 ) -> Result<(), String> {
     let _com = Com::init();
     let rec = open_recorder(drive_id)?;
-    let format: IDiscFormat2Data = create(&MsftDiscFormat2Data).map_err(err("IMAPI2 недоступний"))?;
+    let format: IDiscFormat2Data = create(&MsftDiscFormat2Data).map_err(err("IMAPI2 is unavailable"))?;
     on_progress(BurnProgress { stage: BurnStage::Preparing, done: 0, total: 0 });
     unsafe {
-        format.SetRecorder(&rec).map_err(err("Привід"))?;
+        format.SetRecorder(&rec).map_err(err("Drive"))?;
         if !format.IsCurrentMediaSupported(&rec).map(|v| v.as_bool()).unwrap_or(false) {
-            return Err("У приводі немає чистого DVD або привід не може на нього писати".into());
+            return Err("There is no blank DVD in the drive, or the drive can't write to it".into());
         }
         if !format.MediaHeuristicallyBlank().map(|v| v.as_bool()).unwrap_or(false) {
-            return Err("Диск не порожній. Вставте чисту болванку (DVD±RW спершу зітріть)".into());
+            return Err("The disc isn't blank. Insert a blank disc (erase a DVD±RW first)".into());
         }
-        format.SetClientName(&BSTR::from("DVDino")).map_err(err("Привід"))?;
+        format.SetClientName(&BSTR::from("DVDino")).map_err(err("Drive"))?;
         // Закрити диск після запису — інакше побутові плеєри його не прочитають.
-        format.SetForceMediaToBeClosed(vb(true)).map_err(err("Привід"))?;
+        format.SetForceMediaToBeClosed(vb(true)).map_err(err("Drive"))?;
         if let Ok(v) = format.cast::<IBurnVerification>() {
             let level = if opts.verify { IMAPI_BURN_VERIFICATION_QUICK } else { IMAPI_BURN_VERIFICATION_NONE };
             let _ = v.SetBurnVerificationLevel(level);
@@ -413,14 +413,14 @@ pub fn burn(
         let free = format.FreeSectorsOnMedia().unwrap_or(i32::MAX) as i64;
         if used > free {
             return Err(format!(
-                "Не вміщується на диск: потрібно {:.2} ГБ, вільно {:.2} ГБ",
+                "Doesn't fit on the disc: needs {:.2} GB, free {:.2} GB",
                 used as f64 * 2048.0 / 1e9,
                 free as f64 * 2048.0 / 1e9
             ));
         }
     }
-    let result = unsafe { fsi.CreateResultImage() }.map_err(err("Не вдалося скласти образ диска"))?;
-    let stream = unsafe { result.ImageStream() }.map_err(err("Потік образу"))?;
+    let result = unsafe { fsi.CreateResultImage() }.map_err(err("Couldn't build the disc image"))?;
+    let stream = unsafe { result.ImageStream() }.map_err(err("Image stream"))?;
 
     let sink: DDiscFormat2DataEvents = Sink { cb: on_progress.clone(), cancel: cancel.clone() }.into();
     let cp = unsafe {
@@ -437,9 +437,9 @@ pub fn burn(
         let _ = unsafe { cp.Unadvise(c) };
     }
     if cancel.load(Ordering::Relaxed) {
-        return Err("Запис скасовано".into());
+        return Err("Burning cancelled".into());
     }
-    r.map_err(err("Запис диска не вдався"))?;
+    r.map_err(err("Burning the disc failed"))?;
     on_progress(BurnProgress { stage: BurnStage::Finishing, done: 1, total: 1 });
     if opts.eject {
         let _ = unsafe { rec.EjectMedia() };

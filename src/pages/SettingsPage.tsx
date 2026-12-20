@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { t } from "../i18n/uk";
+import { t } from "../i18n";
 
 type ToolStatus = {
   id: string;

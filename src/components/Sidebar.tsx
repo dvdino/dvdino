@@ -1,5 +1,5 @@
 import icon from "../assets/icon.svg";
-import { t } from "../i18n/uk";
+import { t } from "../i18n";
 import { DiscRing } from "./DiscRing";
 
 export type View = "project" | "editor" | "burn" | "settings";

@@ -1,4 +1,4 @@
-import { t } from "../i18n/uk";
+import { t } from "../i18n";
 import { fmtGb } from "../lib/store";
 
 const CIRC = 2 * Math.PI * 21; // r = 21

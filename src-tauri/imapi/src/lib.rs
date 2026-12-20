@@ -105,7 +105,7 @@ pub fn make_iso(
     #[cfg(not(windows))]
     {
         let _ = (src, out, volume, dual_layer, cancel, on_progress);
-        Err("ISO через IMAPI2FS є лише у Windows".into())
+        Err("ISO via IMAPI2FS is available only on Windows".into())
     }
 }
 
@@ -161,7 +161,7 @@ pub fn burn(
     #[cfg(not(windows))]
     {
         let _ = (src, drive_id, opts, cancel, on_progress);
-        Err("Запис дисків через IMAPI2 є лише у Windows".into())
+        Err("Burning via IMAPI2 is available only on Windows".into())
     }
 }
 

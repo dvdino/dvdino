@@ -1,4 +1,5 @@
-// Усі тексти інтерфейсу в одному місці — на етапі 6 сюди додадуться en, pl, de.
+// Українські тексти інтерфейсу. Зараз програма англійською (див. en.ts);
+// українська, польська й німецька повернуться на етапі 6.
 export const uk = {
   appName: "DVDino",
   navLabel: "Головне",
@@ -84,7 +85,7 @@ export const uk = {
       notBlank: "Диск не порожній",
       notBlankHint: "Потрібна чиста болванка. DVD±RW спершу зітріть у Провіднику",
       blankDisc: (k: string) => `Чистий ${k}`,
-      layers: (dl: boolean) => (dl ? "двошаровий" : "одношаровий"),
+      layers: (dl: boolean): string => (dl ? "двошаровий" : "одношаровий"),
       ready: "● Готовий",
       verify: "Перевірити диск після запису",
       alsoIso: "Також зберегти ISO-образ",
@@ -155,6 +156,6 @@ export const uk = {
     },
   },
   stage: (n: number) => `етап ${n}`,
-} as const;
+};
 
-export const t = uk;
+export type Strings = typeof uk;

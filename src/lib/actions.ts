@@ -2,7 +2,7 @@
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
 import { fromInfo, getState, readyVideos, uid, update, type Video } from "./store";
-import { t } from "../i18n/uk";
+import { t } from "../i18n";
 
 const VIDEO_EXT = ["mp4", "mov", "mkv", "avi", "m4v", "mpg", "mpeg", "m2ts", "mts", "ts", "wmv", "webm", "flv", "3gp", "vob", "dv"];
 
@@ -33,7 +33,7 @@ export async function addPaths(paths: string[]) {
       const i = placeholders.findIndex((x) => x.id === v.id);
       if (i < 0) return v;
       const r = results[i];
-      if (!r || !r.info) return { ...v, loading: false, error: r?.error ?? "Не вдалося прочитати файл" };
+      if (!r || !r.info) return { ...v, loading: false, error: r?.error ?? "Couldn't read the file" };
       return fromInfo(r.info, r.defaultChapters, v.id);
     }),
   }));
