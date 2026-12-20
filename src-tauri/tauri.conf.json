@@ -48,7 +48,7 @@
     },
     "windows": {
       "nsis": {
-        "languages": ["Ukrainian", "English", "Polish", "German"],
+        "languages": ["English"],
         "displayLanguageSelector": false,
         "installMode": "currentUser"
       }

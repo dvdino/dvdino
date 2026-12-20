@@ -8,27 +8,41 @@ import type { View } from "../components/Sidebar";
 const b = t.pages.burn;
 const FIRE = ["#5A0F0A", "#8E1A10", "#C92A18", "#FF4A2E", "#FF8A2E", "#FFE436"];
 
+// Іконки із заливкою: вирізи зроблено маскою, тож вони виглядають однаково на будь-якому фоні.
+const icon = (id: string, shape: ReactElement, cuts: ReactElement) => (
+  <svg width="32" height="32" viewBox="0 0 24 24" aria-hidden="true">
+    <mask id={id}>
+      <g fill="#fff">{shape}</g>
+      <g fill="none" stroke="#000" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+        {cuts}
+      </g>
+    </mask>
+    <rect width="24" height="24" fill="currentColor" mask={`url(#${id})`} />
+  </svg>
+);
+
 const ICONS: Record<Mode, ReactElement> = {
-  disc: (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-      <circle cx="12" cy="12" r="9.5" />
-      <circle cx="12" cy="12" r="2.5" />
-      <path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5" />
-    </svg>
+  disc: icon(
+    "ic-disc",
+    <circle cx="12" cy="12" r="10" />,
+    <>
+      <circle cx="12" cy="12" r="2.6" fill="#000" stroke="none" />
+      <path d="M12 5.6a6.4 6.4 0 0 1 6.4 6.4" />
+    </>,
   ),
-  iso: (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-      <path d="M14 3v5h5" />
-      <circle cx="12" cy="14.5" r="3.5" />
-      <circle cx="12" cy="14.5" r=".8" fill="currentColor" />
-    </svg>
+  iso: icon(
+    "ic-iso",
+    <path d="M6.5 2h7.3L19.5 7.7V20a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" />,
+    <>
+      <path d="M13.6 2.3v5.6h5.6" />
+      <circle cx="12" cy="15" r="3.6" />
+      <circle cx="12" cy="15" r=".9" fill="#000" stroke="none" />
+    </>,
   ),
-  folder: (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-      <path d="M8 13h8M8 16h5" />
-    </svg>
+  folder: icon(
+    "ic-folder",
+    <path d="M2.5 6.5a2 2 0 0 1 2-2h4.7l2.1 2.2h8.2a2 2 0 0 1 2 2v9.3a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z" />,
+    <path d="M3 9.6h18" />,
   ),
 };
 
