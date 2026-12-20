@@ -155,4 +155,5 @@ export const fmtNum = (n: number, d = 1) => n.toFixed(d).replace(".", ",");
 export const chapterEvery = (v: Video) =>
   v.chapters === v.defaultChapters ? 5 : Math.max(1, Math.round(v.duration / v.chapters / 60));
 
-export const VIDEO_COLORS = ["#7A3B69", "#2E6B5A", "#8A6A3A", "#3A4F7A", "#6B3A3A", "#4A6B2E", "#5A3A7A", "#2E5A6B"];
+// Зелено-блакитна гама, що пасує до лаймового акценту (вибір Олега, 20.12).
+export const VIDEO_COLORS = ["#AEFF00", "#2EE6A6", "#00C8FF", "#E6FF5C", "#5CFF7A", "#3DD9FF", "#C6FF6B", "#1FB89A"];
