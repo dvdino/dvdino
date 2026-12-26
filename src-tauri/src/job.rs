@@ -137,7 +137,7 @@ impl Ctx {
         }
         let percent = (done / total * 100.0).clamp(0.0, 100.0);
         let elapsed = self.started.elapsed().as_secs_f64();
-        let remaining = (percent > 2.0 && elapsed > 10.0).then(|| elapsed * (100.0 - percent) / percent);
+        let remaining = (percent > 2.0 && elapsed > 10.0).then_some(elapsed * (100.0 - percent) / percent);
         (self.report)(Event::Progress(Progress {
             steps: self.steps.clone(),
             step,
