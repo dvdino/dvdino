@@ -4,6 +4,8 @@ import { inApp, type Mode, type Step } from "../lib/api";
 import { cancelBuild, chooseFolder, chooseIsoPath, refreshDrives, startBuild } from "../lib/actions";
 import { fmtDur, fmtGb, fmtNum, readyVideos, update, useStore, VIDEO_COLORS } from "../lib/store";
 import type { View } from "../components/Sidebar";
+import { Status } from "../components/Status";
+import { CapacityBar } from "../components/CapacityBar";
 
 const b = t.pages.burn;
 const FIRE = ["#5A0F0A", "#8E1A10", "#C92A18", "#FF4A2E", "#FF8A2E", "#FFE436"];
@@ -138,18 +140,12 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
                 {fmtGb(plan?.totalBytes ?? 0)} {b.of} {fmtGb(plan?.capacityBytes ?? 0)} {t.disc.gb}
               </span>
             </div>
-            <div className="stack">
-              {videos.map((v, i) => (
-                <div
-                  key={v.id}
-                  title={v.name}
-                  style={{
-                    width: `${Math.min(100, ((plan?.sizes[i] ?? 0) / (plan?.capacityBytes || 1)) * 100)}%`,
-                    background: VIDEO_COLORS[i % VIDEO_COLORS.length],
-                  }}
-                />
-              ))}
-            </div>
+            <CapacityBar
+              names={videos.map((v) => v.name)}
+              sizes={plan?.sizes ?? []}
+              usedBytes={plan?.totalBytes ?? 0}
+              capacityBytes={plan?.capacityBytes ?? 0}
+            />
             <div className="row" style={{ gap: "6px 16px" }}>
               {videos.map((v, i) => (
                 <span className="row" style={{ gap: 6 }} key={v.id}>
@@ -162,7 +158,7 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
 
           <section className="card">
             <h2>{b.quality}</h2>
-            <div className="chips" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))" }}>
+            <div className="chips quality">
               {(
                 [
                   ["best", b.qBest, `8 ${b.mbps}`],
@@ -170,7 +166,7 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
                   ["compact", b.qCompact, `4 ${b.mbps}`],
                 ] as const
               ).map(([k, n, d]) => (
-                <button key={k} className={`chip q ${s.quality === k ? "on" : ""}`} onClick={() => update({ quality: k })} disabled={running}>
+                <button key={k} className={`chip q ${s.quality === k ? "on" : ""}`} onClick={() => update({ quality: k })} disabled={running} aria-pressed={s.quality === k}>
                   <b>{n}</b>
                   <span className="muted">{d}</span>
                 </button>
@@ -185,7 +181,7 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
             <h2>{b.checks}</h2>
             {checks.map(([ok, text, action, go], i) => (
               <div className="chk" key={i}>
-                <b style={{ background: ok ? "var(--ok)" : "var(--err)" }}>{ok ? "✓" : "!"}</b>
+                <Status kind={ok ? "ok" : "warn"} />
                 <span style={{ flex: 1 }}>{text}</span>
                 {action && go && (
                   <button className="btn sm" onClick={() => (go === "refresh" ? void refreshDrives() : onGo(go))} disabled={running}>
@@ -335,7 +331,7 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
                   <div className="step" key={st}>
                     <span
                       className="d"
-                      style={k === "done" ? { background: "var(--ok)" } : k === "now" ? { background: "var(--acc)" } : k === "err" ? { background: "var(--err)" } : undefined}
+                      style={k === "done" ? { background: "var(--acc)" } : k === "now" ? { background: "var(--acc)" } : k === "err" ? { background: "var(--err)" } : undefined}
                     />
                     <span style={{ flex: 1, color: k === "wait" ? "var(--mute)" : undefined }}>{b.steps[st]}</span>
                     <span className="muted mono" style={{ fontSize: 12 }}>
@@ -347,7 +343,7 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
             </div>
             {s.done?.ok && (
               <div className="chk">
-                <b style={{ background: "var(--ok)" }}>✓</b>
+                <Status kind="ok" />
                 <span style={{ flex: 1 }} className="breakable">
                   {s.mode === "disc" ? b.doneDiscText : `${s.mode === "iso" ? b.doneIsoText : b.doneFolderText} ${s.done.output ?? ""}`}
                 </span>
@@ -355,7 +351,7 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
             )}
             {failed && s.done?.error && (
               <div className="chk">
-                <b style={{ background: "var(--err)" }}>!</b>
+                <Status kind="warn" />
                 <span style={{ flex: 1 }} className="breakable">
                   {s.done.error}
                 </span>

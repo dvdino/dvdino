@@ -11,8 +11,8 @@
   --mute: #9A9AA3;
   --acc: #AEFF00;
   --on-acc: #0F1A00;
-  --ok: #6FCF97;
-  --warn: #FFB020;
+  --ok: #AEFF00;
+  --warn: #FF7A38;
   --err: #FF4A2E;
   --r: 16px;
   --rs: 10px;
@@ -42,7 +42,6 @@ button { cursor: pointer; }
 .side {
   flex: 0 0 240px;
   background: var(--panel);
-  border-right: 1px solid var(--line);
   padding: 20px 16px;
   display: flex;
   flex-direction: column;
@@ -52,13 +51,17 @@ button { cursor: pointer; }
 .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; }
 .logo img { width: 34px; height: 34px; display: block; }
 .lab { font-size: 11px; letter-spacing: .12em; color: var(--mute); margin: 0 0 6px 4px; text-transform: uppercase; }
+.side .lab { color: #60606A; margin: 0 0 14px 12px; }
 
+/* Меню: вибраний пункт — вкладка кольору робочої області, що виходить із бічної панелі.
+   Зліва з-за неї визирає лаймовий серпик, а там, де вкладка зустрічає панель, —
+   великі плавні вигнуті кути. */
 .nav { display: flex; flex-direction: column; gap: 4px; }
 .nav button {
   position: relative;
   height: 44px;
   border-radius: var(--rs);
-  border: 1px solid transparent;
+  border: 0;
   background: transparent;
   color: var(--mute);
   text-align: left;
@@ -66,23 +69,37 @@ button { cursor: pointer; }
   display: flex;
   align-items: center;
   gap: 10px;
-  transition: background .12s, color .12s;
+  transition: color .12s;
 }
-.nav button:hover { color: var(--ink); background: #16161A; }
-.nav button .d { width: 8px; height: 8px; border-radius: 50%; background: #3A3A40; flex: none; }
-.nav button.on { background: #1A1A1E; color: #fff; border-color: var(--line2); }
-.nav button.on .d { background: var(--acc); }
-.nav button.on::before {
+.nav button:hover { color: var(--ink); }
+.nav button.on {
+  z-index: 1;
+  margin-right: -16px;
+  padding-left: 18px;
+  color: #fff;
+  font-weight: 600;
+  background: var(--bg);
+  border-radius: 10px 0 0 10px;
+  box-shadow: -8px 0 0 0 var(--acc);
+}
+.nav button.on::before,
+.nav button.on::after {
   content: "";
   position: absolute;
-  left: -17px;
-  top: 11px;
-  width: 4px;
-  height: 22px;
-  border-radius: 0 3px 3px 0;
-  background: var(--acc);
-  box-shadow: var(--glow);
+  right: 0;
+  width: 44px;
+  height: 44px;
+  pointer-events: none;
 }
+.nav button.on::before {
+  bottom: 100%;
+  background: radial-gradient(circle at 0 0, var(--panel) 43.5px, var(--bg) 44px);
+}
+.nav button.on::after {
+  top: 100%;
+  background: radial-gradient(circle at 0 100%, var(--panel) 43.5px, var(--bg) 44px);
+}
+.nav button:focus-visible { outline-offset: -2px; }
 
 .proj-name { padding: 0 12px; }
 
@@ -140,18 +157,22 @@ h2 { margin: 0; font-size: 16px; font-weight: 700; }
 }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 18px; align-items: start; }
 .muted { color: var(--mute); font-size: 13px; }
-.mono { font-family: var(--mono); }
+/* Цифри — Manrope з однаковою шириною цифр (без нуля з крапкою, як у JetBrains Mono). */
+.mono { font-family: var(--font); font-variant-numeric: tabular-nums; }
 .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .spacer { flex: 1; }
 
-.seg { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
+.seg { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .seg button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; color: var(--mute); }
 .seg button.on { background: var(--acc); color: var(--on-acc); font-weight: 800; }
+/* Вибраний варіант видно із заливки — рамка фокусу на ньому не потрібна. */
+.seg button.on:focus-visible { outline: none; }
+.seg button:not(.on):focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 
 .chk { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; background: var(--panel2); }
 .chk > b {
-  width: 22px; height: 22px; border-radius: 50%;
-  display: grid; place-items: center; flex: none; color: #111;
+  width: 22px; height: 22px; border-radius: 6px;
+  display: grid; place-items: center; flex: none; color: var(--on-acc);
 }
 .chk .grow { flex: 1; }
 .chk .ver { font-size: 12px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -168,7 +189,8 @@ h2 { margin: 0; font-size: 16px; font-weight: 700; }
 }
 .soon b { color: var(--ink); font-size: 15px; }
 .stage {
-  font: 12px/1 var(--mono);
+  font: 12px/1 var(--font);
+  font-variant-numeric: tabular-nums;
   color: var(--on-acc);
   background: var(--acc);
   border-radius: 6px;

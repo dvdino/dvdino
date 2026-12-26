@@ -3,6 +3,8 @@ import { inApp } from "../lib/api";
 import { pickVideos, removeVideo, setChapters } from "../lib/actions";
 import { chapterEvery, fmtDur, fmtGb, fmtNum, readyVideos, update, useStore } from "../lib/store";
 import type { View } from "../components/Sidebar";
+import { Status } from "../components/Status";
+import { CapacityBar } from "../components/CapacityBar";
 
 const p = t.pages.project;
 
@@ -19,7 +21,7 @@ export function ProjectPage({ onGo, dragOver }: { onGo: (v: View) => void; dragO
           {p.title} <b>{p.titleB}</b>
         </h1>
       </div>
-      <div className="grid">
+      <div className="grid project">
         <section className="card">
           <h2>{p.videos}</h2>
           <button
@@ -76,7 +78,7 @@ export function ProjectPage({ onGo, dragOver }: { onGo: (v: View) => void; dragO
           </div>
         </section>
 
-        <section className="card">
+        <section className="card settings">
           <h2>{p.disc}</h2>
           <div className="row" style={{ justifyContent: "space-between" }}>
             <span>{p.discType}</span>
@@ -104,18 +106,35 @@ export function ProjectPage({ onGo, dragOver }: { onGo: (v: View) => void; dragO
           </label>
           {!ready.length || !plan ? (
             <div className="chk">
-              <b style={{ background: "#3A3A40", color: "var(--ink)" }}>i</b>
+              <Status kind="info" />
               <span style={{ flex: 1 }}>{p.noVideos}</span>
             </div>
           ) : (
+            <>
+            <div className="cap">
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <span className="muted">{t.pages.burn.onDisc}</span>
+                <span className="mono muted">
+                  {fmtGb(plan.totalBytes)} {t.pages.burn.of} {fmtGb(plan.capacityBytes)} {t.disc.gb}
+                </span>
+              </div>
+              <CapacityBar
+                names={ready.map((v) => v.name)}
+                sizes={plan.sizes}
+                usedBytes={plan.totalBytes}
+                capacityBytes={plan.capacityBytes}
+                thin
+              />
+            </div>
             <div className="chk">
-              <b style={{ background: plan.fits ? "var(--ok)" : "var(--err)" }}>{plan.fits ? "✓" : "!"}</b>
+              <Status kind={plan.fits ? "ok" : "warn"} />
               <span style={{ flex: 1 }}>
                 {plan.fits ? p.fits(fmtDur(plan.totalSeconds), fmtNum(plan.videoKbps / 1000)) : p.noFit(fmtGb(plan.totalBytes))}
               </span>
             </div>
+            </>
           )}
-          <button className="btn acc" onClick={() => onGo("burn")}>
+          <button className="btn acc next" onClick={() => onGo("burn")}>
             {p.next}
           </button>
         </section>

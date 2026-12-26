@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { t } from "../i18n";
+import { Status } from "../components/Status";
 
 type ToolStatus = {
   id: string;
@@ -85,10 +86,10 @@ export function SettingsPage() {
             </button>
           </div>
           <div className="muted">{s.toolsHint}</div>
-          {!inApp && <div className="chk"><b style={{ background: "var(--warn)" }}>!</b><span className="grow">{s.browserMode}</span></div>}
+          {!inApp && <div className="chk"><Status kind="warn" /><span className="grow">{s.browserMode}</span></div>}
           {tools?.map((x) => (
             <div className="chk" key={x.id}>
-              <b style={{ background: x.found ? "var(--ok)" : "var(--err)" }}>{x.found ? "✓" : "!"}</b>
+              <Status kind={x.found ? "ok" : "warn"} />
               <span className="grow" style={{ display: "flex", flexDirection: "column" }}>
                 <span>
                   <strong>{x.name}</strong> — {x.found ? s.found : s.missing}

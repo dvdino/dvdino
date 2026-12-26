@@ -28,7 +28,6 @@ export function Sidebar({ view, onGo, projectName, usedBytes, capacityBytes, dis
         {t.appName}
       </div>
       <div>
-        <div className="lab">{t.navLabel}</div>
         <nav className="nav" aria-label={t.navLabel}>
           {VIEWS.map(([k, name]) => (
             <button
@@ -37,7 +36,6 @@ export function Sidebar({ view, onGo, projectName, usedBytes, capacityBytes, dis
               aria-current={view === k ? "page" : undefined}
               onClick={() => onGo(k)}
             >
-              <span className="d" />
               {name}
             </button>
           ))}

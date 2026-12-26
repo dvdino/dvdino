@@ -52,20 +52,26 @@ label.row { cursor: pointer; }
   text-align: left;
 }
 .chip:disabled { cursor: default; opacity: .6; }
-.chip.on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); opacity: 1; }
-.chip.q { flex-direction: column; align-items: flex-start; padding: 10px 12px; gap: 2px; }
+/* Вибрану картку залито лаймом із темним текстом — як вибраний варіант у перемикачах. */
+.chip.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); box-shadow: var(--glow); opacity: 1; }
+.chip.on .muted { color: var(--on-acc); opacity: .75; }
+.chip.on:focus-visible { outline: none; }
+.chip.q { flex-direction: column; align-items: flex-start; padding: 10px 12px; gap: 2px; min-width: 0; }
+.chip.q > * { max-width: 100%; overflow-wrap: anywhere; }
+/* «Якість відео»: три картки завжди в один ряд, тож нічого не стрибає при зміні «Що зробити». */
+.chips.quality { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .chips.modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .chip.opt { flex-direction: column; align-items: center; justify-content: flex-start; text-align: center; padding: 14px 10px; gap: 6px; min-height: 44px; }
 .chip.opt svg { margin-bottom: 2px; }
 .chip.opt svg { color: var(--mute); }
-.chip.opt.on svg { color: var(--acc); }
+.chip.opt.on svg { color: var(--on-acc); }
 @media (max-width: 1100px) { .chips.modes { grid-template-columns: 1fr; } }
 .sw { width: 14px; height: 14px; border-radius: 4px; flex: none; display: inline-block; }
 
 .drop {
   border: 1.5px dashed #3A3A42;
   border-radius: var(--r);
-  padding: 26px;
+  padding: 51px 26px;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -84,13 +90,27 @@ label.row { cursor: pointer; }
 .vid.bad { border-color: rgba(255, 74, 46, .5); }
 .vid .th { width: 84px; height: 52px; border-radius: 8px; flex: none; position: relative; overflow: hidden; background: #1E1E22; }
 .vid .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.vid .th span { position: absolute; right: 4px; bottom: 4px; font: 11px var(--mono); background: #000a; color: #fff; padding: 1px 4px; border-radius: 4px; }
+.vid .th span { position: absolute; right: 4px; bottom: 4px; font: 11px var(--font); font-variant-numeric: tabular-nums; background: #000a; color: #fff; padding: 1px 4px; border-radius: 4px; }
 .vid-body { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .vid-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .err-text { color: var(--err); }
 
-.stack { display: flex; height: 16px; border-radius: 6px; overflow: hidden; background: #26262B; }
-.stack > div { border-right: 2px solid var(--panel); min-width: 3px; }
+/* Одна фігура: заокруглені тільки кінці доріжки, відрізки стикуються рівно, без проміжків. */
+.stack { display: flex; height: 16px; border-radius: 8px; overflow: hidden; background: #26262B; }
+.stack.thin { height: 8px; border-radius: 4px; }
+.stack > div { min-width: 3px; border-radius: 0; }
+
+/* Значки стану: квадрати з заокругленням, як прапорці. */
+.st { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; flex: none; }
+.st.ok { background: var(--acc); color: var(--on-acc); }
+.st.warn { background: var(--warn); color: #1A0A00; }
+.st.info { background: #3A3A40; color: var(--ink); }
+
+/* «Проєкт»: відео ~2/3 ширини, налаштування диска — вужча панель праворуч. */
+.grid.project { grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); align-items: stretch; }
+.card.settings .next { margin-top: auto; }
+.cap { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 1000px) { .grid.project { grid-template-columns: 1fr; } }
 
 .blocks { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); gap: 3px; }
 .blocks i { height: 22px; border-radius: 3px; background: #1E1E22; transition: background .2s; }
