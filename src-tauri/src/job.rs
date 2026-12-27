@@ -718,6 +718,8 @@ mod tests {
         }
 
         // Диск із меню (PAL і NTSC): spumux додає кнопки, dvdauthor робить меню VTS_01_0.
+        // У CI spumux є завжди (пакет dvdauthor), тож там цю частину не можна пропустити.
+        assert!(have("spumux") || std::env::var_os("CI").is_none(), "spumux is missing in CI");
         if have("spumux") {
             for std in [Standard::Pal, Standard::Ntsc] {
                 let mut rm = req.clone();
