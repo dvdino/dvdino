@@ -111,8 +111,6 @@ pub fn load_picture(dir: Option<&Path>, src: &str) -> Result<Pixmap, String> {
 const THUMB_W: u32 = 288;
 const THUMB_H: u32 = 216;
 
-/// Звідки брати кадр: трохи після початку глави, бо на самому початку часто чорний екран.
-
 /// Витягує один кадр відео в PNG 288×216 (з чорними смугами, якщо пропорції інші).
 pub fn extract_frame(dir: Option<&Path>, src: &Path, at: f64, out: &Path) -> Result<(), String> {
     let ffmpeg = tools::resolve(dir, "ffmpeg").ok_or("FFmpeg not found")?;
@@ -223,8 +221,7 @@ pub fn preview(dir: Option<&Path>, req: &MenuRequest, key: &str, selected: Optio
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
+    // Кадр беремо трохи після початку глави, бо на самому початку часто чорний екран.
     #[test]
     fn frame_time_skips_black_start() {
         assert_eq!(dvdino_menu::thumb_time(0.0, 600.0), 2.0);
