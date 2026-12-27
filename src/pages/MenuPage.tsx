@@ -119,6 +119,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
   const [snap, setSnap] = useState(true);
   const [safe, setSafe] = useState(true);
   const [dd, setDd] = useState(false);
+  const [help, setHelp] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [guides, setGuides] = useState<{ v: number[]; h: number[] }>({ v: [], h: [] });
   const cv = useRef<HTMLDivElement>(null);
@@ -430,19 +431,23 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
     });
     go("s:main");
   };
-  const checkRows: [ "ok" | "warn" | "info", string, (() => void) | null, string][] = [];
+  const passed: string[] = [];
+  const issues: { text: string; fix: (() => void) | null; fixLabel: string }[] = [];
   const firstOf = (k: Problem["kind"]) => probs.find((p) => p.kind === k);
   const na = firstOf("noAction");
-  checkRows.push(na ? ["warn", problemText(na), () => goProblem(na), e.show] : ["ok", e.chkActions, null, ""]);
+  if (na) issues.push({ text: problemText(na), fix: () => goProblem(na), fixLabel: e.show });
+  else passed.push(e.chkActions);
   const os = firstOf("outsideSafe");
-  checkRows.push(os ? ["warn", problemText(os), () => goProblem(os), e.show] : ["ok", e.chkSafe, null, ""]);
+  if (os) issues.push({ text: problemText(os), fix: () => goProblem(os), fixLabel: e.show });
+  else passed.push(e.chkSafe);
   for (const k of ["overlap", "noButtons", "tooManyButtons"] as const) {
     const p = firstOf(k);
-    if (p) checkRows.push(["warn", problemText(p), () => goProblem(p), e.show]);
+    if (p) issues.push({ text: problemText(p), fix: () => goProblem(p), fixLabel: e.show });
   }
   if (missing.length && videos.length)
-    checkRows.push(["info", e.chkNoButtonFor(missing.map((v) => videoLabel(v)).join(", ")), addMissing, e.addButtons]);
-  checkRows.push(["ok", e.chkColors(design.look === "plate" ? 4 : 2), null, ""]);
+    issues.push({ text: e.chkNoButtonFor(missing.map((v) => videoLabel(v)).join(", ")), fix: addMissing, fixLabel: e.addButtons });
+  passed.push(e.chkColors(design.look === "plate" ? 4 : 2));
+  const lower = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
 
   // ── Розмітка ──────────────────────────────────────────
   const tabs: { key: string; label: string; on: boolean; onClick: () => void; chevron?: boolean; dd?: boolean }[] = [
@@ -475,6 +480,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
         {s.menuOn && (
           <button
             className={`btn sm ${remote ? "on" : ""}`}
+            title={e.remoteHint}
             onClick={() => {
               setRemote(!remote);
               setRsel(0);
@@ -547,9 +553,23 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                       <button className="btn sm" onClick={() => add("button")}>
                         {e.addButton}
                       </button>
-                      <button className="btn sm" onClick={undoDesign} disabled={!canUndo()}>
+                      <button className="btn sm" onClick={undoDesign} disabled={!canUndo()} title={e.undoTip}>
                         {e.undo}
                       </button>
+                      <span className={`help ${help ? "open" : ""}`}>
+                        <button aria-label={e.shortcuts} aria-expanded={help} onClick={() => setHelp(!help)}>
+                          ?
+                        </button>
+                        <span className="pop" role="tooltip">
+                          <b>{e.shortcuts}</b>
+                          {e.shortcutList.map(([what, keys]) => (
+                            <div key={what}>
+                              <span>{what}</span>
+                              <kbd>{keys}</kbd>
+                            </div>
+                          ))}
+                        </span>
+                      </span>
                     </>
                   )}
                   {curChapter && chapterCount > 1 && (
@@ -637,29 +657,29 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                     <span className="breakable">{err}</span>
                   </div>
                 )}
-                <div className="hints muted">
-                  {remote ? (
-                    <span className="said">{said ?? e.remoteHint}</span>
-                  ) : (
-                    <>
-                      <span>{e.editHint}</span>
-                      <span>{e.editHint2}</span>
-                    </>
-                  )}
-                </div>
-                <div className="checks">
-                  {checkRows.map(([k, text, fix, fixLabel], i) => (
-                    <div key={i} className="chkline">
-                      <Status kind={k} />
-                      <span className="breakable">{text}</span>
-                      {fix && (
-                        <button className="btn sm" onClick={fix}>
-                          {fixLabel}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                {remote ? (
+                  <div className="said">{said ?? e.remoteHint}</div>
+                ) : (
+                  <div className="checks">
+                    <i className={`dot ${issues.length ? "warn" : ""}`} />
+                    <span>{issues.length ? e.chkAttention(issues.length) : e.chkAllPassed(passed.length)}</span>
+                    {issues.map((x, i) => (
+                      <span key={i} className="issue">
+                        <span className="breakable">{x.text}</span>
+                        {x.fix && (
+                          <button className="btn sm" onClick={x.fix}>
+                            {x.fixLabel}
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                    {passed.map((x) => (
+                      <span key={x} className="det">
+                        {lower(x)}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </>
             )}
           </section>

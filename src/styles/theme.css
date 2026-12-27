@@ -80,7 +80,7 @@ button { cursor: pointer; }
   font-weight: 600;
   background: var(--bg);
   border-radius: 10px 0 0 10px;
-  box-shadow: -8px 0 0 0 var(--acc);
+  box-shadow: -5px 0 0 0 var(--acc);
 }
 .nav button.on::before,
 .nav button.on::after {

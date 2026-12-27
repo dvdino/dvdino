@@ -10,7 +10,7 @@
 /* ── Вкладки над полотном ──
    Вибрана вкладка кольору панелі зливається з нею. З-за її верхнього краю визирає тонкий
    лаймовий серпик (як у вибраного пункту бічного меню, тільки згори). Там, де низ вкладки
-   сходиться з верхом панелі, — увігнуті скруглення 16 px. Перша вкладка стоїть урівень із
+   сходиться з верхом панелі, — увігнуті скруглення 18 px. Перша вкладка стоїть урівень із
    лівим краєм панелі, тож зліва в неї немає ні сходинки, ні скруглення. */
 .etabs { position: relative; display: flex; align-items: flex-end; gap: 6px; height: 48px; z-index: 2; }
 .etab {
@@ -36,19 +36,19 @@
   background: var(--panel);
   color: var(--ink);
   font-weight: 700;
-  box-shadow: 0 -4px 0 0 var(--acc);
+  box-shadow: 0 -5px 0 0 var(--acc);
 }
 .etab.on::before,
 .etab.on::after {
   content: "";
   position: absolute;
   bottom: 0;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   pointer-events: none;
 }
-.etab.on::before { right: 100%; background: radial-gradient(circle at 0 0, transparent 15.5px, var(--panel) 16px); }
-.etab.on::after { left: 100%; background: radial-gradient(circle at 100% 0, transparent 15.5px, var(--panel) 16px); }
+.etab.on::before { right: 100%; background: radial-gradient(circle at 0 0, transparent 17.5px, var(--panel) 18px); }
+.etab.on::after { left: 100%; background: radial-gradient(circle at 100% 0, transparent 17.5px, var(--panel) 18px); }
 .etab.first.on::before { display: none; }
 .etab-wrap { position: relative; display: inline-flex; align-items: flex-end; }
 .etab .chev { flex: none; }
@@ -124,11 +124,30 @@
 .hb .h.bl { left: -5px; bottom: -5px; cursor: nesw-resize; }
 .hb .h.br { right: -5px; bottom: -5px; cursor: nwse-resize; }
 
-.hints { display: flex; flex-direction: column; gap: 2px; }
-.hints .said { color: var(--ink); }
-.checks { display: flex; flex-wrap: wrap; gap: 10px 22px; border-top: 1px solid var(--line); padding-top: 14px; }
-.chkline { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.chkline .btn { min-height: 28px; padding: 0 10px; }
+.said { font-size: 14px; }
+/* Перевірки — один тихий рядок: крапка, підсумок і деталі дрібним сірим. */
+.checks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; }
+.checks .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--acc); flex: none; }
+.checks .dot.warn { background: var(--warn); }
+.checks .det { color: #60606A; font-size: 13px; }
+.checks .det::before { content: "·"; margin-right: 10px; }
+.checks .issue { display: inline-flex; align-items: center; gap: 8px; }
+.checks .issue::before { content: "·"; color: #60606A; }
+.checks .btn { min-height: 26px; padding: 0 10px; font-size: 12px; }
+.help { position: relative; display: inline-flex; }
+.help > button {
+  width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line2); background: transparent;
+  color: var(--mute); font-weight: 700; font-size: 12px; padding: 0;
+}
+.help > button:hover, .help.open > button { color: var(--ink); border-color: #44444c; }
+.help .pop {
+  display: none; position: absolute; top: 32px; left: 0; z-index: 5; width: 290px; padding: 12px 14px;
+  background: var(--panel2); border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, .5);
+  font-size: 13px; flex-direction: column; gap: 6px;
+}
+.help:hover .pop, .help.open .pop { display: flex; }
+.help .pop div { display: flex; justify-content: space-between; gap: 12px; }
+.help .pop kbd { font: 600 12px var(--font); color: var(--mute); white-space: nowrap; }
 
 /* ── Права панель ── */
 .props .flabel { color: var(--mute); font-size: 13px; }
