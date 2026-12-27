@@ -546,10 +546,11 @@ pub fn nav(r: &[Rect]) -> Vec<[usize; 4]> {
                     let (ok, main, side) = match d {
                         0 => (jy < cy - 2.0, (a.y - (b.y + b.h)).max(0.0), gap(a.x, a.x + a.w, b.x, b.x + b.w)),
                         1 => (jy > cy + 2.0, (b.y - (a.y + a.h)).max(0.0), gap(a.x, a.x + a.w, b.x, b.x + b.w)),
-                        2 => (jx < cx - 2.0, (a.x - (b.x + b.w)).max(0.0), gap(a.y, a.y + a.h, b.y, b.y + b.h)),
-                        _ => (jx > cx + 2.0, (b.x - (a.x + a.w)).max(0.0), gap(a.y, a.y + a.h, b.y, b.y + b.h)),
+                        2 => (jx < a.x, (a.x - (b.x + b.w)).max(0.0), gap(a.y, a.y + a.h, b.y, b.y + b.h)),
+                        _ => (jx > a.x + a.w, (b.x - (a.x + a.w)).max(0.0), gap(a.y, a.y + a.h, b.y, b.y + b.h)),
                     };
-                    // Убік — лише до кнопок приблизно на тій самій висоті.
+                    // Убік — лише до кнопок, що справді стоять збоку, приблизно на тій самій висоті
+                    // (а не до ширшої кнопки під нею).
                     if !ok || (d >= 2 && side > 0.5 * a.h.max(b.h)) {
                         continue;
                     }

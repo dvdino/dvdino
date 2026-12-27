@@ -101,16 +101,17 @@ function initial(): State {
     done: null,
     log: [],
   };
-  // Лише для розробки: ?mock&demo показує проєкт із трьома вигаданими відео.
-  if (import.meta.env.DEV && new URLSearchParams(location.search).has("demo")) {
+  // ?mock&demo (розробка) або демо-збірка (VITE_DEMO=1): проєкт із трьома вигаданими відео.
+  const demo = import.meta.env.VITE_DEMO === "1";
+  if (demo || (import.meta.env.DEV && new URLSearchParams(location.search).has("demo"))) {
     const v = (id: string, name: string, duration: number, chapters: number): Video => ({
       id, path: `C:/Videos/${name}`, name, duration, chapters, defaultChapters: chapters, hasAudio: true, thumb: null,
     });
     return {
       ...base,
-      name: "Summer 2025",
-      videos: [v("a", "Olya and Andriy wedding.mp4", 2533, 9), v("b", "Carpathians, summer 2025.mov", 2200, 8), v("c", "Grandpa VHS tape.avi", 1332, 5)],
-      isoPath: "D:\\DVD\\Summer 2025.iso",
+      name: "Movie night",
+      videos: [v("a", "Ichi The Killer.mkv", 7700, 12), v("b", "Holiday 2025.mp4", 2533, 8), v("c", "Phone clip vertical.mp4", 94, 1)],
+      isoPath: "D:\\DVD\\Movie night.iso",
     };
   }
   try {

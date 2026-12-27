@@ -41,6 +41,10 @@ export async function addPaths(paths: string[]) {
 }
 
 export async function pickVideos() {
+  if (api.MOCK) {
+    const files = await api.browserPick("video/*,." + VIDEO_EXT.join(",."), true);
+    return addPaths(files.map((f) => `C:/Videos/${f.name}`));
+  }
   const r = await open({ multiple: true, title: t.pages.project.pickTitle, filters: [{ name: t.pages.project.videoFilter, extensions: VIDEO_EXT }] });
   if (!r) return;
   await addPaths(Array.isArray(r) ? r : [r]);
@@ -51,7 +55,9 @@ const IMAGE_EXT = ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff", "gif"];
 /** Фото для фону екрана `screen` (id) або шаблону меню глав (`null`). */
 export async function pickMenuPicture(screen: string | null) {
   const e = t.pages.editor;
-  const r = await open({ multiple: false, title: e.pictureTitle, filters: [{ name: e.pictureFilter, extensions: IMAGE_EXT }] });
+  const r = api.MOCK
+    ? await api.browserPick("image/*", false).then((f) => (f[0] ? `${URL.createObjectURL(f[0])}#${f[0].name}` : null))
+    : await open({ multiple: false, title: e.pictureTitle, filters: [{ name: e.pictureFilter, extensions: IMAGE_EXT }] });
   if (!r || Array.isArray(r)) return;
   editDesign((d) => {
     const bg = screen === null ? d.chapters.bg : d.screens.find((x) => x.id === screen)?.bg;
@@ -118,6 +124,11 @@ const safeName = (s: string) => (s.trim() || "DVDino").replace(/[\\/:*?"<>|]+/g,
 
 export async function chooseIsoPath(): Promise<string | null> {
   const s = getState();
+  if (api.MOCK) {
+    const p = s.isoPath || `D:\\DVD\\${safeName(s.name)}.iso`;
+    update({ isoPath: p });
+    return p;
+  }
   const r = await save({
     title: t.pages.burn.modeIso,
     defaultPath: s.isoPath || `${safeName(s.name)}.iso`,
@@ -130,6 +141,11 @@ export async function chooseIsoPath(): Promise<string | null> {
 }
 
 export async function chooseFolder(): Promise<string | null> {
+  if (api.MOCK) {
+    const p = getState().folderPath || "D:\\DVD\\VIDEO_TS";
+    update({ folderPath: p });
+    return p;
+  }
   const r = await open({ directory: true, title: t.pages.burn.modeFolder, defaultPath: getState().folderPath || undefined });
   if (!r || Array.isArray(r)) return null;
   update({ folderPath: r });

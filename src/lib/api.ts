@@ -113,8 +113,23 @@ export type BuildRequest = {
   menu: MenuRequest | null;
 };
 
-export const MOCK = import.meta.env.DEV && new URLSearchParams(location.search).has("mock");
+// Демо-збірка для перегляду дизайну (VITE_DEMO=1) теж працює на вигаданих даних.
+export const DEMO = import.meta.env.VITE_DEMO === "1";
+export const MOCK = DEMO || (import.meta.env.DEV && new URLSearchParams(location.search).has("mock"));
 export const inApp = () => isTauri() || MOCK;
+
+/** Перегляд у браузері: звичайне вікно вибору файлів замість вікна Windows. */
+export function browserPick(accept: string, multiple: boolean): Promise<File[]> {
+  return new Promise((resolve) => {
+    const i = document.createElement("input");
+    i.type = "file";
+    i.accept = accept;
+    i.multiple = multiple;
+    i.onchange = () => resolve([...(i.files ?? [])]);
+    i.oncancel = () => resolve([]);
+    i.click();
+  });
+}
 
 // ── Розрахунок для режиму перегляду в браузері (той самий, що в src-tauri/src/dvd.rs) ──
 const CAP = { "DVD-5": 2_295_104 * 2048, "DVD-9": 4_148_992 * 2048 } as const;
@@ -134,10 +149,9 @@ export async function planDisc(durations: number[], disc: DiscType, quality: Qua
 
 export async function menuPreview(menu: MenuRequest, page: string, selected: number | null, pressed: boolean): Promise<MenuPreview> {
   if (MOCK || !isTauri()) {
-    // У браузері малювати нічим — лише список сторінок, щоб можна було подивитися редактор.
-    const pages = menu.doc.screens.map((sc, i) => ({ key: `s:${sc.id}`, name: sc.name, kind: { type: "screen", screen: i } as PageKind }));
-    const p = pages.find((x) => x.key === page) ?? pages[0];
-    return { png: "", page: { ...p, items: [], buttons: [], nav: [] }, pages, problems: [] };
+    // У браузері меню малює спрощена копія Rust-коду (лише для перегляду дизайну).
+    const { mockPreview } = await import("./mockMenu");
+    return mockPreview(menu.doc, page, selected, pressed);
   }
   return invoke<MenuPreview>("menu_preview", { menu, page, selected, pressed });
 }

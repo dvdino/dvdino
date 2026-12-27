@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { t } from "../i18n";
+import { MOCK as MOCK_MODE } from "../lib/api";
 import { Status } from "../components/Status";
 
 type ToolStatus = {
@@ -17,7 +18,7 @@ type AppInfo = { version: string; os: string; arch: string; toolsDir: string | n
 const s = t.pages.settings;
 
 // Лише для розробки: ?mock показує в браузері, як сторінка виглядатиме в програмі.
-const MOCK = import.meta.env.DEV && new URLSearchParams(location.search).has("mock");
+const MOCK = MOCK_MODE;
 const MOCK_TOOLS: ToolStatus[] = [
   ["ffmpeg", "FFmpeg", "ffmpeg version n9.0-latest Copyright (c) 2000-2026 the FFmpeg developers"],
   ["ffprobe", "FFprobe", "ffprobe version n9.0-latest Copyright (c) 2007-2026 the FFmpeg developers"],

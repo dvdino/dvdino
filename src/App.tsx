@@ -13,7 +13,9 @@ import { t } from "./i18n";
 export function App() {
   // ?view=settings — лише для розробки, щоб відкрити потрібний розділ одразу.
   const [view, setView] = useState<View>(
-    () => ((import.meta.env.DEV && new URLSearchParams(location.search).get("view")) as View) || "project",
+    () =>
+      ((import.meta.env.DEV && new URLSearchParams(location.search).get("view")) as View) ||
+      (import.meta.env.VITE_DEMO === "1" ? "editor" : "project"),
   );
   const [dragOver, setDragOver] = useState(false);
 

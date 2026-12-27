@@ -74,7 +74,7 @@ const pct = (b: Box) => ({
   width: `${(b.w / W) * 100}%`,
   height: `${(b.h / H) * 100}%`,
 });
-const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+const fileName = (p: string) => (p.startsWith("blob:") ? p.slice(p.indexOf("#") + 1) : (p.split(/[\\/]/).pop() ?? p));
 const anchorX = (al: Align, left: number, w: number) => (al === "center" ? left + w / 2 : al === "right" ? left + w : left);
 const round = (v: number) => Math.round(v * 10) / 10;
 const SNAP = 6;

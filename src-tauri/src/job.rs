@@ -696,6 +696,10 @@ mod tests {
         // Кнопки на кожне відео з прикладу: лишаємо стільки, скільки відео.
         let n = videos.len();
         d.screens[0].elements.retain(|e| !matches!(e.action, dvdino_menu::Action::Play { video } if video >= n));
+        // Кнопка «Chapters» — лише коли є відео з главами (як у редакторі).
+        if d.videos.iter().all(|v| v.chapters.len() < 2) {
+            d.screens[0].elements.retain(|e| !matches!(e.action, dvdino_menu::Action::Chapters { .. }));
+        }
         d
     }
 
@@ -833,8 +837,9 @@ mod tests {
                 let dir = tmp.join(format!("menu-{std:?}"));
                 rm.standard = std;
                 rm.output = Output::Folder { path: dir.to_string_lossy().into() };
-                // Перше відео ділимо на дві глави — буде меню глав із кадрами.
-                rm.videos[0].marks = Some(vec![0.0, 2.0]);
+                // Перше відео (4 с) ділимо на дві глави — буде меню глав із кадрами.
+                // Позначка має стояти щонайменше за 2 с до кінця, інакше її відкине clean_marks.
+                rm.videos[0].marks = Some(vec![0.0, 1.5]);
                 let doc = sample_for(&rm.videos);
                 rm.menu = Some(MenuRequest { doc });
                 let dm = run(None, rm, Arc::new(AtomicBool::new(false)), report.clone());

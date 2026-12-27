@@ -40,7 +40,7 @@ button { cursor: pointer; }
 .app { height: 100%; display: flex; background: var(--bg); }
 
 .side {
-  flex: 0 0 240px;
+  flex: 0 0 200px;
   background: var(--panel);
   padding: 20px 16px;
   display: flex;
@@ -202,7 +202,7 @@ h2 { margin: 0; font-size: 16px; font-weight: 700; }
 .kv dd { margin: 0; }
 
 @media (max-width: 860px) {
-  .side { flex-basis: 200px; }
+  .side { flex-basis: 184px; }
   .main { padding: 18px 14px 40px; }
 }
 @media (prefers-reduced-motion: reduce) {
