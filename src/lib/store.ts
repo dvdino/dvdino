@@ -1,8 +1,9 @@
 // Стан проєкту й збірки. Один простий сховок на всю програму: сторінки читають його через
 // useStore і змінюють через update. Проєкт зберігається між запусками (localStorage).
 import { useSyncExternalStore } from "react";
-import type { AfterVideo, DiscType, Done, Drive, MenuPreset, MenuSpec, Mode, Plan, Progress, Quality, Standard, VideoInfo } from "./api";
+import type { AfterVideo, DiscType, Done, Drive, MenuPreset, MenuRequest, Mode, Plan, Progress, Quality, Standard, VideoInfo } from "./api";
 import { t } from "../i18n";
+import { defaultDesign, toDoc, type MenuDesign } from "./menuDesign";
 
 export type Video = {
   id: string;
@@ -15,6 +16,10 @@ export type Video = {
   thumb: string | null;
   /** Підпис кнопки в меню, якщо його змінили (інакше — імʼя файлу без розширення). */
   label?: string;
+  /** Свої початки глав (секунди), якщо їх змінили в редакторі меню. */
+  marks?: number[];
+  /** Назви глав (за номером), для меню глав. */
+  chapterNames?: string[];
   /** Поки файл читається. */
   loading?: boolean;
   error?: string;
@@ -34,8 +39,11 @@ export type State = {
   isoPath: string;
   folderPath: string;
   driveId: string | null;
-  // Меню диска (етап 3).
+  // Меню диска.
   menuOn: boolean;
+  /** Задум меню з редактора (етап 4); null — ще не створено, буде зроблено з полів етапу 3. */
+  menuDesign: MenuDesign | null;
+  // Поля простого меню етапу 3 — лише щоб перенести старі проєкти в новий редактор.
   /** null — така сама, як назва проєкту. */
   menuTitle: string | null;
   menuPlayAll: boolean;
@@ -45,6 +53,8 @@ export type State = {
   menuHighlight: string;
   menuAfter: AfterVideo;
   // Нижче — не зберігається.
+  /** Що показали перевірки меню востаннє: скільки сторінок і чи щось не дає записати диск. */
+  menuStatus: { pages: number; blocking: string | null } | null;
   plan: Plan | null;
   drives: Drive[] | null;
   drivesBusy: boolean;
@@ -57,7 +67,7 @@ export type State = {
 const KEY = "dvdino.project.v1";
 const SAVED: (keyof State)[] = [
   "name", "videos", "disc", "standard", "quality", "mode", "verify", "alsoIso", "isoPath", "folderPath", "driveId",
-  "menuOn", "menuTitle", "menuPlayAll", "menuPerVideo", "menuPreset", "menuPicture", "menuHighlight", "menuAfter",
+  "menuOn", "menuDesign", "menuTitle", "menuPlayAll", "menuPerVideo", "menuPreset", "menuPicture", "menuHighlight", "menuAfter",
 ];
 
 function initial(): State {
@@ -74,6 +84,8 @@ function initial(): State {
     folderPath: "",
     driveId: null,
     menuOn: true,
+    menuDesign: null,
+    menuStatus: null,
     menuTitle: null,
     menuPlayAll: true,
     menuPerVideo: true,
@@ -164,29 +176,51 @@ export function fromInfo(info: VideoInfo, defaultChapters: number, id = uid()): 
 export const readyVideos = (s: State) => s.videos.filter((v) => !v.loading && !v.error);
 
 // ── Меню ────────────────────────────────────────────────
-/** Скільки кнопок уміщує просте меню (як MAX_BUTTONS у src-tauri/menu). */
-export const MAX_MENU_BUTTONS = 18;
 export const HIGHLIGHTS = ["#AEFF00", "#FFFFFF", "#3DD9FF", "#FFC83D"];
 export const PRESETS: MenuPreset[] = ["night", "graphite", "ocean", "forest", "plum"];
 
 export const stripExt = (n: string) => n.replace(/\.[^./\\]+$/, "");
 export const videoLabel = (v: Video) => v.label ?? stripExt(v.name);
 export const menuTitle = (s: State) => s.menuTitle ?? (s.name.trim() || t.untitled);
-export const menuButtonCount = (s: State) => (s.menuPlayAll ? 1 : 0) + (s.menuPerVideo ? readyVideos(s).length : 0);
 
-/** Меню для збірки і перегляду; null — диск без меню. */
-export function menuSpec(s: State): MenuSpec | null {
-  if (!s.menuOn) return null;
-  return {
+/** Задум меню: збережений або зроблений із налаштувань простого меню (етап 3). */
+export function menuDesign(s: State): MenuDesign {
+  if (s.menuDesign) return s.menuDesign;
+  return defaultDesign({
     title: menuTitle(s),
     playAll: s.menuPlayAll,
-    playAllLabel: t.pages.editor.playAll,
-    items: s.menuPerVideo ? readyVideos(s).map((v) => videoLabel(v).trim() || stripExt(v.name)) : [],
+    perVideo: s.menuPerVideo,
     preset: s.menuPreset,
-    highlight: s.menuHighlight,
     picture: s.menuPicture,
-    after: s.menuAfter,
-  };
+    highlight: s.menuHighlight,
+    videos: readyVideos(s).map((v) => ({ id: v.id, label: videoLabel(v), chapters: v.marks?.length ?? v.chapters })),
+  });
+}
+
+/** Меню для збірки і перегляду; null — диск без меню. */
+export function menuSpec(s: State): MenuRequest | null {
+  if (!s.menuOn) return null;
+  const videos = readyVideos(s).map((v) => ({ ...v, label: videoLabel(v).trim() || stripExt(v.name) }));
+  return { doc: toDoc(menuDesign(s), videos, s.menuAfter) };
+}
+
+// Історія змін меню для «Undo» (не зберігається між запусками).
+const history: MenuDesign[] = [];
+export const canUndo = () => history.length > 0;
+
+/** Змінює задум меню. `record` — чи можна буде скасувати (під час перетягування — лише на початку). */
+export function editDesign(fn: (d: MenuDesign) => MenuDesign, record = true) {
+  const cur = menuDesign(state);
+  if (record) {
+    history.push(cur);
+    if (history.length > 60) history.shift();
+  }
+  update({ menuDesign: fn(structuredClone(cur)) });
+}
+
+export function undoDesign() {
+  const prev = history.pop();
+  if (prev) update({ menuDesign: prev });
 }
 
 // ── Формати ─────────────────────────────────────────────

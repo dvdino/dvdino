@@ -141,6 +141,20 @@ pub fn chapter_marks(seconds: f64, count: u32) -> Vec<f64> {
         .collect()
 }
 
+/// Свої початки глав, приведені до ладу: перша — на 0, по зростанню, щонайменше 1 с одна
+/// від одної, не ближче 2 с до кінця відео, не більше 99 (межа DVD).
+pub fn clean_marks(marks: &[f64], seconds: f64) -> Vec<f64> {
+    let mut v: Vec<f64> = marks.iter().copied().filter(|t| t.is_finite() && *t > 0.0 && *t < seconds - 2.0).collect();
+    v.sort_by(|a, b| a.total_cmp(b));
+    let mut out = vec![0.0];
+    for t in v {
+        if t - out[out.len() - 1] >= 1.0 && out.len() < 99 {
+            out.push((t * 10.0).round() / 10.0);
+        }
+    }
+    out
+}
+
 fn hms(t: f64) -> String {
     let s = t.max(0.0).round() as u64;
     format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
@@ -324,6 +338,14 @@ mod tests {
         let m = chapter_marks(600.0, 4);
         assert_eq!(m, vec![0.0, 150.0, 300.0, 450.0]);
         assert_eq!(chapter_marks(5.0, 1), vec![0.0]);
+    }
+
+    #[test]
+    fn own_chapter_marks_are_cleaned() {
+        assert_eq!(clean_marks(&[300.0, 0.0, 120.0, 120.4, 599.0, -5.0], 600.0), vec![0.0, 120.0, 300.0]);
+        assert_eq!(clean_marks(&[], 10.0), vec![0.0]);
+        let many: Vec<f64> = (1..200).map(f64::from).collect();
+        assert_eq!(clean_marks(&many, 1000.0).len(), 99);
     }
 
     #[test]

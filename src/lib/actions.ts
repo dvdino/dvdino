@@ -1,7 +1,8 @@
 // Дії над проєктом і збіркою.
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
-import { fromInfo, getState, menuSpec, readyVideos, uid, update, type Video } from "./store";
+import { editDesign, fromInfo, getState, menuSpec, readyVideos, uid, update, type Video } from "./store";
+import { cleanMarks } from "./menuDesign";
 import { t } from "../i18n";
 
 const VIDEO_EXT = ["mp4", "mov", "mkv", "avi", "m4v", "mpg", "mpeg", "m2ts", "mts", "ts", "wmv", "webm", "flv", "3gp", "vob", "dv"];
@@ -47,11 +48,19 @@ export async function pickVideos() {
 
 const IMAGE_EXT = ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff", "gif"];
 
-export async function pickMenuPicture() {
+/** Фото для фону екрана `screen` (id) або шаблону меню глав (`null`). */
+export async function pickMenuPicture(screen: string | null) {
   const e = t.pages.editor;
   const r = await open({ multiple: false, title: e.pictureTitle, filters: [{ name: e.pictureFilter, extensions: IMAGE_EXT }] });
   if (!r || Array.isArray(r)) return;
-  update({ menuPicture: r });
+  editDesign((d) => {
+    const bg = screen === null ? d.chapters.bg : d.screens.find((x) => x.id === screen)?.bg;
+    if (bg) {
+      if (!bg.picture && bg.dim === 0) bg.dim = 35;
+      bg.picture = r;
+    }
+    return d;
+  });
 }
 
 export function setVideoLabel(id: string, label: string) {
@@ -64,7 +73,23 @@ export function removeVideo(id: string) {
 
 export function setChapters(id: string, n: number) {
   const c = Math.max(1, Math.min(99, Math.round(n) || 1));
-  update((s) => ({ videos: s.videos.map((v) => (v.id === id ? { ...v, chapters: c } : v)) }));
+  // Нова кількість замінює глави, виставлені вручну в редакторі меню.
+  update((s) => ({ videos: s.videos.map((v) => (v.id === id ? { ...v, chapters: c, marks: undefined } : v)) }));
+}
+
+export function setChapterNames(id: string, names: string[]) {
+  update((s) => ({ videos: s.videos.map((v) => (v.id === id ? { ...v, chapterNames: names } : v)) }));
+}
+
+/** Свої глави відео з редактора меню: початки (секунди) і назви. */
+export function setChapterMarks(id: string, marks: number[] | undefined, names: string[]) {
+  update((s) => ({
+    videos: s.videos.map((v) => {
+      if (v.id !== id) return v;
+      const m = marks ? cleanMarks(marks, v.duration) : undefined;
+      return { ...v, marks: m, chapters: m ? m.length : v.defaultChapters, chapterNames: names };
+    }),
+  }));
 }
 
 export async function refreshPlan() {
@@ -133,7 +158,14 @@ export async function startBuild() {
   }
   const req: api.BuildRequest = {
     name: s.name.trim() || t.untitled,
-    videos: readyVideos(s).map((v) => ({ path: v.path, name: v.name, duration: v.duration, chapters: v.chapters, hasAudio: v.hasAudio })),
+    videos: readyVideos(s).map((v) => ({
+      path: v.path,
+      name: v.name,
+      duration: v.duration,
+      chapters: v.chapters,
+      hasAudio: v.hasAudio,
+      marks: v.marks?.length ? v.marks : null,
+    })),
     standard: s.standard,
     disc: s.disc,
     quality: s.quality,

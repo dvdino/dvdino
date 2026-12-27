@@ -1,0 +1,255 @@
+//! Що людина складає в редакторі меню (етап 4): кілька екранів з вільно розставленими
+//! написами й кнопками, шаблон меню глав і загальний вигляд підсвітки.
+//!
+//! Усі координати — у логічному кадрі 720×540 з квадратними пікселями (див. [`crate::W`]).
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Preset {
+    #[default]
+    Night,
+    Graphite,
+    Ocean,
+    Forest,
+    Plum,
+}
+
+/// Що робити, коли відео закінчилося (не в режимі «Play all»).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum After {
+    /// Повернутися в меню, на кнопку, з якої почали.
+    #[default]
+    Menu,
+    /// Грати наступне відео; після останнього — у меню.
+    Next,
+}
+
+/// Як виглядає кнопка, на якій стоїть пульт.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    /// Плашка кольору підсвітки з темним текстом.
+    #[default]
+    Plate,
+    /// Рамка навколо кнопки, текст кольору підсвітки.
+    Outline,
+    /// Лише текст стає кольору підсвітки.
+    Text,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Text,
+    Button,
+    /// Коротка смужка-прикраса (як під назвою меню). `size` — її ширина.
+    Bar,
+}
+
+/// Значок перед чи після підпису кнопки.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Icon {
+    #[default]
+    None,
+    /// Трикутник «▶» перед текстом.
+    Play,
+    /// Стрілка «←» перед текстом.
+    Left,
+    /// Стрілка «→» після тексту.
+    Right,
+}
+
+/// Особливі елементи шаблону меню глав: їхній текст чи дію підставляє програма.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// Назва відео (у меню вибору відео — назва цього меню).
+    Title,
+    /// «CHAPTERS · PAGE 1 OF 2».
+    Subtitle,
+    /// Кнопка назад у головне меню.
+    Back,
+    /// Наступна сторінка глав.
+    Next,
+    /// Попередня сторінка глав.
+    Prev,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum FontId {
+    #[default]
+    ManropeXbold,
+    Manrope,
+    Inter,
+    Serif,
+    Mono,
+}
+
+/// Що робить кнопка.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Action {
+    #[default]
+    None,
+    /// Грати всі відео підряд.
+    PlayAll,
+    /// Грати одне відео (номер з 0).
+    Play { video: usize },
+    /// Меню глав відео; `None` — меню вибору відео (або одразу глави, якщо відео з главами одне).
+    Chapters { video: Option<usize> },
+    /// Відкрити інший екран за його `id`.
+    Menu { screen: String },
+    /// Назад у головне меню.
+    Back,
+}
+
+/// Напис, кнопка чи смужка на екрані.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct El {
+    pub id: String,
+    #[serde(default)]
+    pub kind: Kind,
+    #[serde(default)]
+    pub role: Option<Role>,
+    #[serde(default)]
+    pub text: String,
+    /// Точка прив'язки: лівий край, середина чи правий край (залежить від `align`) і верх.
+    pub x: f32,
+    pub y: f32,
+    /// Розмір шрифту в пікселях кадру 720×540 (для смужки — ширина).
+    pub size: f32,
+    #[serde(default)]
+    pub font: FontId,
+    #[serde(default = "white")]
+    pub color: String,
+    #[serde(default)]
+    pub align: Align,
+    #[serde(default)]
+    pub action: Action,
+    #[serde(default)]
+    pub icon: Icon,
+    /// Додатковий проміжок між літерами, пікселі.
+    #[serde(default)]
+    pub spacing: f32,
+}
+
+fn white() -> String {
+    "#FFFFFF".into()
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Background {
+    #[serde(default)]
+    pub preset: Preset,
+    /// Своє фото (шлях на диску); якщо є — замість кольору.
+    #[serde(default)]
+    pub picture: Option<String>,
+    /// Затемнення поверх фону, 0–80 %.
+    #[serde(default)]
+    pub dim: u8,
+}
+
+/// Один екран меню (головне меню чи додаткове).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Screen {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub bg: Background,
+    pub elements: Vec<El>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LabelMode {
+    /// «Chapter 3» і час.
+    #[default]
+    Number,
+    /// Назва глави (якщо є) і час.
+    Names,
+}
+
+/// Шаблон меню глав: одне розміщення для всіх відео.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterTemplate {
+    #[serde(default)]
+    pub bg: Background,
+    /// Назва, підзаголовок, кнопки «назад» і сторінок, а також свої написи.
+    pub elements: Vec<El>,
+    /// Де стоїть сітка глав.
+    pub grid: Rect,
+    /// Скільки глав на сторінці: 4, 6 або 9.
+    pub per_page: u8,
+    /// Кадри з відео над підписами.
+    pub pictures: bool,
+    #[serde(default)]
+    pub labels: LabelMode,
+    /// Назва меню вибору відео.
+    pub picker_title: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Chapter {
+    /// Початок глави, секунди від початку відео.
+    pub at: f64,
+    #[serde(default)]
+    pub name: String,
+}
+
+/// Відео на диску, як його бачить меню.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoRef {
+    pub label: String,
+    /// Файл відео — звідси беруться кадри для меню глав.
+    #[serde(default)]
+    pub path: String,
+    pub duration: f64,
+    pub chapters: Vec<Chapter>,
+}
+
+/// Усе меню диска.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Doc {
+    /// Екрани; перший — головне меню.
+    pub screens: Vec<Screen>,
+    pub chapters: ChapterTemplate,
+    /// Робити меню глав для відео, у яких глав більше однієї.
+    pub chapter_menus: bool,
+    pub videos: Vec<VideoRef>,
+    #[serde(default)]
+    pub look: Look,
+    /// Колір підсвітки, наприклад "#AEFF00".
+    pub highlight: String,
+    #[serde(default)]
+    pub after: After,
+}

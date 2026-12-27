@@ -55,7 +55,7 @@ button { cursor: pointer; }
 
 /* Меню: вибраний пункт — вкладка кольору робочої області, що виходить із бічної панелі.
    Зліва з-за неї визирає лаймовий серпик, а там, де вкладка зустрічає панель, —
-   великі плавні вигнуті кути. */
+   великі плавні вигнуті кути (радіус 72 px). */
 .nav { display: flex; flex-direction: column; gap: 4px; }
 .nav button {
   position: relative;
@@ -87,17 +87,17 @@ button { cursor: pointer; }
   content: "";
   position: absolute;
   right: 0;
-  width: 44px;
-  height: 44px;
+  width: 72px;
+  height: 72px;
   pointer-events: none;
 }
 .nav button.on::before {
   bottom: 100%;
-  background: radial-gradient(circle at 0 0, var(--panel) 43.5px, var(--bg) 44px);
+  background: radial-gradient(circle at 0 0, var(--panel) 71.5px, var(--bg) 72px);
 }
 .nav button.on::after {
   top: 100%;
-  background: radial-gradient(circle at 0 100%, var(--panel) 43.5px, var(--bg) 44px);
+  background: radial-gradient(circle at 0 100%, var(--panel) 71.5px, var(--bg) 72px);
 }
 .nav button:focus-visible { outline-offset: -2px; }
 

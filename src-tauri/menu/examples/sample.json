@@ -1,0 +1,350 @@
+{
+ "screens": [
+  {
+   "id": "main",
+   "name": "Main menu",
+   "bg": {
+    "preset": "night",
+    "picture": null,
+    "dim": 0
+   },
+   "elements": [
+    {
+     "id": "title",
+     "kind": "text",
+     "text": "Summer 2025",
+     "x": 72,
+     "y": 74,
+     "size": 54,
+     "font": "manropeXbold",
+     "color": "#FFFFFF",
+     "align": "left",
+     "action": {
+      "type": "none"
+     },
+     "icon": "none",
+     "spacing": 0
+    },
+    {
+     "id": "bar",
+     "kind": "bar",
+     "text": "",
+     "x": 72,
+     "y": 154,
+     "size": 44,
+     "font": "manrope",
+     "color": "#AEFF00",
+     "align": "left",
+     "action": {
+      "type": "none"
+     },
+     "icon": "none",
+     "spacing": 0
+    },
+    {
+     "id": "play-all",
+     "kind": "button",
+     "text": "Play all",
+     "x": 72,
+     "y": 205,
+     "size": 26,
+     "font": "manrope",
+     "color": "#FFFFFF",
+     "align": "left",
+     "action": {
+      "type": "playAll"
+     },
+     "icon": "play",
+     "spacing": 0
+    },
+    {
+     "id": "v1",
+     "kind": "button",
+     "text": "Ichi The Killer",
+     "x": 72,
+     "y": 263,
+     "size": 26,
+     "font": "manrope",
+     "color": "#FFFFFF",
+     "align": "left",
+     "action": {
+      "type": "play",
+      "video": 0
+     },
+     "icon": "none",
+     "spacing": 0
+    },
+    {
+     "id": "v2",
+     "kind": "button",
+     "text": "Holiday 2025",
+     "x": 72,
+     "y": 321,
+     "size": 26,
+     "font": "manrope",
+     "color": "#FFFFFF",
+     "align": "left",
+     "action": {
+      "type": "play",
+      "video": 1
+     },
+     "icon": "none",
+     "spacing": 0
+    },
+    {
+     "id": "v3",
+     "kind": "button",
+     "text": "Phone clip vertical",
+     "x": 72,
+     "y": 379,
+     "size": 26,
+     "font": "manrope",
+     "color": "#FFFFFF",
+     "align": "left",
+     "action": {
+      "type": "play",
+      "video": 2
+     },
+     "icon": "none",
+     "spacing": 0
+    },
+    {
+     "id": "chapters",
+     "kind": "button",
+     "text": "Chapters",
+     "x": 72,
+     "y": 437,
+     "size": 26,
+     "font": "manrope",
+     "color": "#FFFFFF",
+     "align": "left",
+     "action": {
+      "type": "chapters",
+      "video": null
+     },
+     "icon": "none",
+     "spacing": 0
+    }
+   ]
+  }
+ ],
+ "chapters": {
+  "bg": {
+   "preset": "night",
+   "picture": null,
+   "dim": 0
+  },
+  "elements": [
+   {
+    "id": "ch-title",
+    "kind": "text",
+    "text": "",
+    "x": 72,
+    "y": 56,
+    "size": 40,
+    "font": "manropeXbold",
+    "color": "#FFFFFF",
+    "align": "left",
+    "action": {
+     "type": "none"
+    },
+    "icon": "none",
+    "spacing": 0,
+    "role": "title"
+   },
+   {
+    "id": "ch-sub",
+    "kind": "text",
+    "text": "",
+    "x": 74,
+    "y": 116,
+    "size": 13,
+    "font": "manrope",
+    "color": "#C9D2C0",
+    "align": "left",
+    "action": {
+     "type": "none"
+    },
+    "icon": "none",
+    "spacing": 2.6,
+    "role": "subtitle"
+   },
+   {
+    "id": "ch-back",
+    "kind": "button",
+    "text": "Main menu",
+    "x": 72,
+    "y": 446,
+    "size": 18,
+    "font": "manrope",
+    "color": "#FFFFFF",
+    "align": "left",
+    "action": {
+     "type": "none"
+    },
+    "icon": "left",
+    "spacing": 0,
+    "role": "back"
+   },
+   {
+    "id": "ch-prev",
+    "kind": "button",
+    "text": "Previous",
+    "x": 492,
+    "y": 446,
+    "size": 18,
+    "font": "manrope",
+    "color": "#FFFFFF",
+    "align": "right",
+    "action": {
+     "type": "none"
+    },
+    "icon": "left",
+    "spacing": 0,
+    "role": "prev"
+   },
+   {
+    "id": "ch-next",
+    "kind": "button",
+    "text": "Next page",
+    "x": 648,
+    "y": 446,
+    "size": 18,
+    "font": "manrope",
+    "color": "#FFFFFF",
+    "align": "right",
+    "action": {
+     "type": "none"
+    },
+    "icon": "right",
+    "spacing": 0,
+    "role": "next"
+   }
+  ],
+  "grid": {
+   "x": 72,
+   "y": 146,
+   "w": 576,
+   "h": 290
+  },
+  "perPage": 6,
+  "pictures": true,
+  "labels": "number",
+  "pickerTitle": "Chapters"
+ },
+ "chapterMenus": true,
+ "videos": [
+  {
+   "label": "Ichi The Killer",
+   "path": "",
+   "duration": 4260,
+   "chapters": [
+    {
+     "at": 0,
+     "name": ""
+    },
+    {
+     "at": 300,
+     "name": ""
+    },
+    {
+     "at": 600,
+     "name": ""
+    },
+    {
+     "at": 900,
+     "name": ""
+    },
+    {
+     "at": 1200,
+     "name": ""
+    },
+    {
+     "at": 1500,
+     "name": ""
+    },
+    {
+     "at": 1800,
+     "name": ""
+    },
+    {
+     "at": 2100,
+     "name": ""
+    },
+    {
+     "at": 2400,
+     "name": ""
+    },
+    {
+     "at": 2700,
+     "name": ""
+    },
+    {
+     "at": 3000,
+     "name": ""
+    },
+    {
+     "at": 3300,
+     "name": ""
+    },
+    {
+     "at": 3600,
+     "name": ""
+    },
+    {
+     "at": 3900,
+     "name": ""
+    },
+    {
+     "at": 4200,
+     "name": ""
+    }
+   ]
+  },
+  {
+   "label": "Holiday 2025",
+   "path": "",
+   "duration": 1780,
+   "chapters": [
+    {
+     "at": 0,
+     "name": ""
+    },
+    {
+     "at": 300,
+     "name": ""
+    },
+    {
+     "at": 600,
+     "name": ""
+    },
+    {
+     "at": 900,
+     "name": ""
+    },
+    {
+     "at": 1200,
+     "name": ""
+    },
+    {
+     "at": 1500,
+     "name": ""
+    }
+   ]
+  },
+  {
+   "label": "Phone clip vertical",
+   "path": "",
+   "duration": 95,
+   "chapters": [
+    {
+     "at": 0,
+     "name": ""
+    }
+   ]
+  }
+ ],
+ "look": "plate",
+ "highlight": "#AEFF00",
+ "after": "menu"
+}

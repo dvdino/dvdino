@@ -1,0 +1,582 @@
+//! Із задуму людини ([`Doc`]) — готові сторінки меню ([`Page`]): що де намальовано,
+//! які кнопки є, що кожна робить і куди ведуть стрілки пульта.
+//!
+//! Порядок сторінок = порядок меню на диску: спершу екрани (перший — головне меню),
+//! потім меню вибору відео (якщо треба), потім сторінки глав кожного відео.
+
+use crate::fonts::face;
+use crate::model::*;
+use serde::Serialize;
+use std::collections::HashMap;
+
+/// Ширина й висота логічного кадру (квадратні пікселі, 4:3).
+pub const W: f32 = 720.0;
+pub const H: f32 = 540.0;
+/// Безпечна зона телевізора (10 % з кожного боку): усе важливе — всередині.
+pub const SAFE: Rect = Rect { x: 72.0, y: 54.0, w: 576.0, h: 432.0 };
+/// Скільки кнопок дозволяємо на одній сторінці (DVD дозволяє 36).
+pub const MAX_BUTTONS: usize = 24;
+/// Скільки додаткових екранів (крім головного).
+pub const MAX_SCREENS: usize = 8;
+
+/// Що станеться після натискання кнопки.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Target {
+    PlayAll,
+    Play { video: usize },
+    /// Відео з певної глави (номери з 0).
+    Chapter { video: usize, chapter: usize },
+    /// Інша сторінка меню (номер у списку сторінок).
+    Page { page: usize },
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ItemKind {
+    Text,
+    Button,
+    Bar,
+    /// Кнопка глави з кадром із відео.
+    Thumb,
+    /// Рамка сітки глав (нічого не малює; лише для редактора).
+    Grid,
+}
+
+/// Кадр для кнопки глави.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Thumb {
+    pub video: usize,
+    /// Звідки взяти кадр, секунди.
+    pub at: f64,
+    pub rect: Rect,
+}
+
+/// Одна річ на сторінці.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    /// Елемент задуму, з якого зроблено (для редактора). Для кнопок глав — `None`.
+    pub el: Option<String>,
+    pub role: Option<Role>,
+    pub kind: ItemKind,
+    /// Прямокутник елемента (для кнопки — плашка підсвітки).
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub label: String,
+    /// Номер кнопки на сторінці (з 0), якщо це кнопка.
+    pub button: Option<usize>,
+    pub target: Option<Target>,
+    #[serde(skip)]
+    pub font: FontId,
+    #[serde(skip)]
+    pub size: f32,
+    #[serde(skip)]
+    pub spacing: f32,
+    #[serde(skip)]
+    pub color: [u8; 3],
+    #[serde(skip)]
+    pub text_x: f32,
+    #[serde(skip)]
+    pub baseline: f32,
+    #[serde(skip)]
+    pub icon: Icon,
+    /// Другий підпис праворуч (час глави).
+    #[serde(skip)]
+    pub right: Option<(String, f32)>,
+    #[serde(skip)]
+    pub thumb: Option<Thumb>,
+}
+
+impl Item {
+    pub fn rect(&self) -> Rect {
+        Rect { x: self.x, y: self.y, w: self.w, h: self.h }
+    }
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum PageKind {
+    Screen { screen: usize },
+    Picker,
+    Chapters { video: usize, page: usize, pages: usize },
+}
+
+/// Готова сторінка меню.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    /// "s:<id екрана>", "picker" або "c:<відео>:<сторінка>".
+    pub key: String,
+    pub name: String,
+    pub kind: PageKind,
+    #[serde(skip)]
+    pub bg: Background,
+    pub items: Vec<Item>,
+    /// Номери елементів `items`, що є кнопками, у порядку кнопок.
+    pub buttons: Vec<usize>,
+    /// Для кожної кнопки: куди ведуть ↑ ↓ ← →.
+    pub nav: Vec<[usize; 4]>,
+}
+
+impl Page {
+    pub fn button(&self, b: usize) -> &Item {
+        &self.items[self.buttons[b]]
+    }
+    /// Фото й кадри, які треба підготувати, щоб намалювати сторінку.
+    pub fn needs(&self) -> (Option<String>, Vec<(usize, f64)>) {
+        let thumbs = self.items.iter().filter_map(|i| i.thumb.map(|t| (t.video, t.at))).collect();
+        (self.bg.picture.clone(), thumbs)
+    }
+}
+
+pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
+    let h = s.trim().strip_prefix('#')?;
+    if h.len() != 6 || !h.is_ascii() {
+        return None;
+    }
+    let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some([v(0)?, v(2)?, v(4)?])
+}
+
+pub fn hms_short(t: f64) -> String {
+    let s = t.max(0.0).round() as u64;
+    let (h, m, x) = (s / 3600, s % 3600 / 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{x:02}")
+    } else {
+        format!("{m}:{x:02}")
+    }
+}
+
+/// Відступи кнопки: плашка 44·s/26 заввишки, поля 20·s/26 (як в етапі 3).
+fn pad(size: f32) -> f32 {
+    size * 20.0 / 26.0
+}
+fn plate_h(size: f32) -> f32 {
+    size * 44.0 / 26.0
+}
+fn icon_w(icon: Icon, size: f32) -> f32 {
+    match icon {
+        Icon::None => 0.0,
+        Icon::Play => size * 0.65 + size * 0.5,
+        Icon::Left | Icon::Right => size * 0.62 + size * 0.4,
+    }
+}
+
+/// Розставляє один елемент. `text` — що написати (для ролей його підставляє програма).
+pub fn place(el: &El, text: &str) -> Item {
+    let f = face(el.font);
+    let size = el.size.clamp(6.0, 160.0);
+    let color = parse_hex(&el.color).unwrap_or([255, 255, 255]);
+    let spacing = el.spacing.clamp(0.0, 40.0);
+    let text = if el.kind == Kind::Bar { String::new() } else { text.trim().to_string() };
+    let tw = f.width(size, spacing, &text);
+    let iw = icon_w(el.icon, size);
+    let (w, h, inner, baseline_off) = match el.kind {
+        Kind::Text => {
+            let h = (f.ascent - f.descent) * size;
+            (tw + iw, h, 0.0, f.ascent * size)
+        }
+        Kind::Button => {
+            let h = plate_h(size);
+            (tw + iw + 2.0 * pad(size), h, pad(size), h / 2.0 + f.cap * size / 2.0)
+        }
+        Kind::Bar => (el.size.clamp(4.0, W), 5.0, 0.0, 0.0),
+    };
+    let x = match el.align {
+        Align::Left => el.x,
+        Align::Center => el.x - w / 2.0,
+        Align::Right => el.x - w,
+    };
+    let lead = if matches!(el.icon, Icon::Play | Icon::Left) { iw } else { 0.0 };
+    Item {
+        el: Some(el.id.clone()),
+        role: el.role,
+        kind: match el.kind {
+            Kind::Text => ItemKind::Text,
+            Kind::Button => ItemKind::Button,
+            Kind::Bar => ItemKind::Bar,
+        },
+        x,
+        y: el.y,
+        w,
+        h,
+        label: text,
+        button: None,
+        target: None,
+        font: el.font,
+        size,
+        spacing,
+        color,
+        text_x: x + inner + lead,
+        baseline: el.y + baseline_off,
+        icon: el.icon,
+        right: None,
+        thumb: None,
+    }
+}
+
+struct Index {
+    screens: HashMap<String, usize>,
+    picker: Option<usize>,
+    /// Перша сторінка глав кожного відео з главами.
+    chapters: HashMap<usize, (usize, usize)>,
+    count: usize,
+}
+
+fn per_page(t: &ChapterTemplate) -> usize {
+    match t.per_page {
+        0..=4 => 4,
+        5..=6 => 6,
+        _ => 9,
+    }
+}
+
+fn index(doc: &Doc) -> Index {
+    let mut screens = HashMap::new();
+    for (i, s) in doc.screens.iter().enumerate() {
+        screens.entry(s.id.clone()).or_insert(i);
+    }
+    let mut next = doc.screens.len();
+    let with: Vec<usize> =
+        if doc.chapter_menus { (0..doc.videos.len()).filter(|&v| doc.videos[v].chapters.len() >= 2).collect() } else { vec![] };
+    let picker = (with.len() >= 2).then(|| {
+        next += 1;
+        next - 1
+    });
+    let per = per_page(&doc.chapters);
+    let mut chapters = HashMap::new();
+    for v in with {
+        let pages = doc.videos[v].chapters.len().div_ceil(per);
+        chapters.insert(v, (next, pages));
+        next += pages;
+    }
+    Index { screens, picker, chapters, count: next }
+}
+
+fn resolve(doc: &Doc, ix: &Index, a: &Action, on_main: bool) -> Option<Target> {
+    match a {
+        Action::None => None,
+        Action::PlayAll => (!doc.videos.is_empty()).then_some(Target::PlayAll),
+        Action::Play { video } => (*video < doc.videos.len()).then_some(Target::Play { video: *video }),
+        Action::Chapters { video: Some(v) } => ix.chapters.get(v).map(|(p, _)| Target::Page { page: *p }),
+        Action::Chapters { video: None } => match ix.picker {
+            Some(p) => Some(Target::Page { page: p }),
+            None => ix.chapters.values().next().map(|(p, _)| Target::Page { page: *p }),
+        },
+        Action::Menu { screen } => ix.screens.get(screen).map(|p| Target::Page { page: *p }),
+        Action::Back => (!on_main).then_some(Target::Page { page: 0 }),
+    }
+}
+
+/// Сітка: `n` клітинок, розставлених у `rect` по `cols` у рядку; повертає (x, y, ширина, висота клітинки).
+fn cells(rect: Rect, n: usize, cols: usize, rows: usize, cell_w: f32, cell_h: f32) -> Vec<(f32, f32)> {
+    let gx = if cols > 1 { (rect.w - cell_w * cols as f32) / (cols - 1) as f32 } else { 0.0 };
+    let gy = if rows > 1 { (rect.h - cell_h * rows as f32) / (rows - 1) as f32 } else { 0.0 };
+    (0..n)
+        .map(|i| {
+            let (r, c) = (i / cols, i % cols);
+            (rect.x + c as f32 * (cell_w + gx), rect.y + r as f32 * (cell_h + gy))
+        })
+        .collect()
+}
+
+/// Кнопки-рядки тексту в сітці (глави без кадрів, меню вибору відео).
+fn text_grid(rect: Rect, labels: &[String], targets: Vec<Target>) -> Vec<Item> {
+    let n = labels.len().max(1);
+    let cols = if n > 6 { 2 } else { 1 };
+    let rows = n.div_ceil(cols);
+    let step = (rect.h / rows as f32).min(58.0);
+    let size = (step * 26.0 / 58.0).clamp(12.0, 26.0);
+    let colw = rect.w / cols as f32;
+    let f = face(FontId::Manrope);
+    labels
+        .iter()
+        .zip(targets)
+        .enumerate()
+        .map(|(i, (l, t))| {
+            let (c, r) = (i / rows, i % rows);
+            let label = f.fit(size, 0.0, l, colw - 2.0 * pad(size) - 12.0);
+            let el = El {
+                id: String::new(),
+                kind: Kind::Button,
+                role: None,
+                text: label.clone(),
+                x: rect.x + c as f32 * colw,
+                y: rect.y + r as f32 * step,
+                size,
+                font: FontId::Manrope,
+                color: "#FFFFFF".into(),
+                align: Align::Left,
+                action: Action::None,
+                icon: Icon::None,
+                spacing: 0.0,
+            };
+            let mut it = place(&el, &label);
+            it.el = None;
+            it.target = Some(t);
+            it
+        })
+        .collect()
+}
+
+/// Кнопки глав з кадрами.
+fn thumb_grid(rect: Rect, per: usize, video: usize, chapters: &[(usize, &Chapter)], labels: LabelMode) -> Vec<Item> {
+    let (cols, rows) = match per {
+        4 => (2usize, 2usize),
+        6 => (3, 2),
+        _ => (3, 3),
+    };
+    let gx_min = 20.0;
+    let max_w = (rect.w - gx_min * (cols - 1) as f32) / cols as f32;
+    // Підпис під кадром займає ~1.75 розміру шрифту; шрифт залежить від ширини кадру.
+    let mut tw = max_w;
+    let mut th = tw * 0.75;
+    let mut ls = (tw / 144.0 * 16.0).clamp(11.0, 22.0);
+    let gy_min = 12.0;
+    let avail = (rect.h - gy_min * (rows - 1) as f32) / rows as f32;
+    if th + ls * 1.75 > avail {
+        // Підганяємо кадр під висоту.
+        for _ in 0..4 {
+            th = (avail - ls * 1.75).max(20.0);
+            tw = th / 0.75;
+            ls = (tw / 144.0 * 16.0).clamp(11.0, 22.0);
+        }
+    }
+    let cell_h = th + ls * 1.75;
+    let f = face(FontId::Manrope);
+    cells(rect, chapters.len(), cols, rows, tw, cell_h)
+        .into_iter()
+        .zip(chapters)
+        .map(|((x, y), (ci, ch))| {
+            let time = hms_short(ch.at);
+            let tw_time = f.width(ls, 0.0, &time);
+            let name = match labels {
+                LabelMode::Names if !ch.name.trim().is_empty() => ch.name.trim().to_string(),
+                _ => format!("Chapter {}", ci + 1),
+            };
+            let name = f.fit(ls, 0.0, &name, tw - tw_time - 10.0);
+            let baseline = y + th + ls * 1.45;
+            Item {
+                el: None,
+                role: None,
+                kind: ItemKind::Thumb,
+                x: x - 6.0,
+                y: y - 6.0,
+                w: tw + 12.0,
+                h: th + ls * 1.75 + 8.0,
+                label: name,
+                button: None,
+                target: Some(Target::Chapter { video, chapter: *ci }),
+                font: FontId::Manrope,
+                size: ls,
+                spacing: 0.0,
+                color: [255, 255, 255],
+                text_x: x,
+                baseline,
+                icon: Icon::None,
+                right: Some((time, x + tw - tw_time)),
+                thumb: Some(Thumb { video, at: ch.at, rect: Rect { x, y, w: tw, h: th } }),
+            }
+        })
+        .collect()
+}
+
+fn grid_item(rect: Rect) -> Item {
+    Item {
+        el: Some("grid".into()),
+        role: None,
+        kind: ItemKind::Grid,
+        x: rect.x,
+        y: rect.y,
+        w: rect.w,
+        h: rect.h,
+        label: String::new(),
+        button: None,
+        target: None,
+        font: FontId::Manrope,
+        size: 0.0,
+        spacing: 0.0,
+        color: [255, 255, 255],
+        text_x: 0.0,
+        baseline: 0.0,
+        icon: Icon::None,
+        right: None,
+        thumb: None,
+    }
+}
+
+/// Перетворює задум на сторінки меню.
+pub fn expand(doc: &Doc) -> Result<Vec<Page>, String> {
+    if doc.screens.is_empty() {
+        return Err("The menu has no screens".into());
+    }
+    let ix = index(doc);
+    let mut pages = Vec::with_capacity(ix.count);
+    for (si, s) in doc.screens.iter().enumerate() {
+        let items = s
+            .elements
+            .iter()
+            .map(|e| {
+                let mut it = place(e, &e.text);
+                if e.kind == Kind::Button {
+                    it.target = resolve(doc, &ix, &e.action, si == 0);
+                }
+                it
+            })
+            .collect();
+        pages.push(finish(format!("s:{}", s.id), s.name.clone(), PageKind::Screen { screen: si }, s.bg.clone(), items));
+    }
+    let t = &doc.chapters;
+    let template = |title: &str, subtitle: &str, prev: Option<usize>, next: Option<usize>| -> Vec<Item> {
+        let mut out = Vec::new();
+        for e in &t.elements {
+            let it = match e.role {
+                Some(Role::Title) => place(e, title),
+                Some(Role::Subtitle) => place(e, subtitle),
+                Some(Role::Back) => {
+                    let mut it = place(e, &e.text);
+                    it.target = Some(Target::Page { page: 0 });
+                    it
+                }
+                Some(Role::Next) => match next {
+                    Some(p) => {
+                        let mut it = place(e, &e.text);
+                        it.target = Some(Target::Page { page: p });
+                        it
+                    }
+                    None => continue,
+                },
+                Some(Role::Prev) => match prev {
+                    Some(p) => {
+                        let mut it = place(e, &e.text);
+                        it.target = Some(Target::Page { page: p });
+                        it
+                    }
+                    None => continue,
+                },
+                None => {
+                    let mut it = place(e, &e.text);
+                    if e.kind == Kind::Button {
+                        it.target = resolve(doc, &ix, &e.action, false);
+                    }
+                    it
+                }
+            };
+            out.push(it);
+        }
+        out
+    };
+    if let Some(_p) = ix.picker {
+        let mut vids: Vec<usize> = ix.chapters.keys().copied().collect();
+        vids.sort_unstable();
+        let labels: Vec<String> = vids.iter().map(|v| doc.videos[*v].label.clone()).collect();
+        let targets = vids.iter().map(|v| Target::Page { page: ix.chapters[v].0 }).collect();
+        let mut items = text_grid(t.grid, &labels, targets);
+        items.push(grid_item(t.grid));
+        items.extend(template(&t.picker_title, "CHOOSE A VIDEO", None, None));
+        pages.push(finish("picker".into(), t.picker_title.clone(), PageKind::Picker, t.bg.clone(), items));
+    }
+    let per = per_page(t);
+    let mut vids: Vec<usize> = ix.chapters.keys().copied().collect();
+    vids.sort_unstable();
+    for v in vids {
+        let (first, count) = ix.chapters[&v];
+        let video = &doc.videos[v];
+        for p in 0..count {
+            let slice: Vec<(usize, &Chapter)> = video.chapters.iter().enumerate().skip(p * per).take(per).collect();
+            let mut items = if t.pictures {
+                thumb_grid(t.grid, per, v, &slice, t.labels)
+            } else {
+                let labels: Vec<String> = slice
+                    .iter()
+                    .map(|(i, c)| match t.labels {
+                        LabelMode::Names if !c.name.trim().is_empty() => format!("{} · {}", c.name.trim(), hms_short(c.at)),
+                        _ => format!("Chapter {} · {}", i + 1, hms_short(c.at)),
+                    })
+                    .collect();
+                let targets = slice.iter().map(|(i, _)| Target::Chapter { video: v, chapter: *i }).collect();
+                text_grid(t.grid, &labels, targets)
+            };
+            items.push(grid_item(t.grid));
+            let subtitle = if count > 1 { format!("CHAPTERS · PAGE {} OF {count}", p + 1) } else { "CHAPTERS".into() };
+            let prev = (p > 0).then(|| first + p - 1);
+            let next = (p + 1 < count).then(|| first + p + 1);
+            items.extend(template(&video.label, &subtitle, prev, next));
+            let name = if count > 1 { format!("{} · {}/{count}", video.label, p + 1) } else { video.label.clone() };
+            pages.push(finish(format!("c:{v}:{p}"), name, PageKind::Chapters { video: v, page: p, pages: count }, t.bg.clone(), items));
+        }
+    }
+    Ok(pages)
+}
+
+fn finish(key: String, name: String, kind: PageKind, bg: Background, mut items: Vec<Item>) -> Page {
+    let mut buttons = Vec::new();
+    for (i, it) in items.iter_mut().enumerate() {
+        if matches!(it.kind, ItemKind::Button | ItemKind::Thumb) {
+            it.button = Some(buttons.len());
+            buttons.push(i);
+        }
+    }
+    let rects: Vec<Rect> = buttons.iter().map(|&i| items[i].rect()).collect();
+    let nav = nav(&rects);
+    Page { key, name, kind, bg, items, buttons, nav }
+}
+
+/// Куди ведуть стрілки пульта: до найближчої кнопки в тому напрямку. Угору й униз — по колу.
+pub fn nav(r: &[Rect]) -> Vec<[usize; 4]> {
+    let n = r.len();
+    let c = |i: usize| (r[i].x + r[i].w / 2.0, r[i].y + r[i].h / 2.0);
+    // Проміжок між відрізками [a0,a1] і [b0,b1] (0, якщо перетинаються).
+    let gap = |a0: f32, a1: f32, b0: f32, b1: f32| (b0 - a1).max(a0 - b1).max(0.0);
+    (0..n)
+        .map(|i| {
+            let (cx, cy) = c(i);
+            let a = r[i];
+            let mut out = [i; 4];
+            for (d, slot) in out.iter_mut().enumerate() {
+                let mut best: Option<(f32, usize)> = None;
+                for j in (0..n).filter(|&j| j != i) {
+                    let (jx, jy) = c(j);
+                    let b = r[j];
+                    let (ok, main, side) = match d {
+                        0 => (jy < cy - 2.0, (a.y - (b.y + b.h)).max(0.0), gap(a.x, a.x + a.w, b.x, b.x + b.w)),
+                        1 => (jy > cy + 2.0, (b.y - (a.y + a.h)).max(0.0), gap(a.x, a.x + a.w, b.x, b.x + b.w)),
+                        2 => (jx < cx - 2.0, (a.x - (b.x + b.w)).max(0.0), gap(a.y, a.y + a.h, b.y, b.y + b.h)),
+                        _ => (jx > cx + 2.0, (b.x - (a.x + a.w)).max(0.0), gap(a.y, a.y + a.h, b.y, b.y + b.h)),
+                    };
+                    // Убік — лише до кнопок приблизно на тій самій висоті.
+                    if !ok || (d >= 2 && side > 0.5 * a.h.max(b.h)) {
+                        continue;
+                    }
+                    let score = main + 3.0 * side + 0.01 * ((jx - cx).abs() + (jy - cy).abs());
+                    if best.map_or(true, |(s, _)| score < s) {
+                        best = Some((score, j));
+                    }
+                }
+                if let Some((_, j)) = best {
+                    *slot = j;
+                } else if d < 2 && n > 1 {
+                    // По колу: найдальша кнопка з протилежного боку, найближча по горизонталі.
+                    let mut w: Option<(f32, f32, usize)> = None;
+                    for j in (0..n).filter(|&j| j != i) {
+                        let (jx, jy) = c(j);
+                        let far = if d == 0 { jy } else { -jy };
+                        let side = (jx - cx).abs();
+                        if w.map_or(true, |(f, s, _)| far > f + 2.0 || ((far - f).abs() <= 2.0 && side < s)) {
+                            w = Some((far, side, j));
+                        }
+                    }
+                    if let Some((_, _, j)) = w {
+                        *slot = j;
+                    }
+                }
+            }
+            out
+        })
+        .collect()
+}

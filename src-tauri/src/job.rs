@@ -20,6 +20,19 @@ pub struct BuildVideo {
     pub duration: f64,
     pub chapters: u32,
     pub has_audio: bool,
+    /// Свої початки глав (секунди), якщо людина їх змінила в редакторі меню.
+    #[serde(default)]
+    pub marks: Option<Vec<f64>>,
+}
+
+impl BuildVideo {
+    /// Початки глав цього відео: свої (виправлені, якщо треба) або кожні 5 хвилин.
+    pub fn marks(&self) -> Vec<f64> {
+        match &self.marks {
+            Some(m) if !m.is_empty() => dvd::clean_marks(m, self.duration),
+            _ => dvd::chapter_marks(self.duration, self.chapters),
+        }
+    }
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -284,45 +297,78 @@ fn encode(ctx: &Ctx, work: &Path, req: &BuildRequest, kbps: u32) -> Result<Vec<S
     Ok(files)
 }
 
-/// Робить меню: фон і підсвітку (PNG), нерухомий кадр MPEG-2 (FFmpeg) і кнопки (spumux).
-/// Повертає імʼя готового файлу меню в робочій папці.
-fn build_menu(ctx: &Ctx, work: &Path, req: &BuildRequest, m: &MenuRequest) -> Result<String, String> {
+/// Меню з тими самими главами й файлами, що підуть на диск.
+fn disc_doc(req: &BuildRequest, m: &MenuRequest) -> Result<dvdino_menu::Doc, String> {
+    let mut doc = m.doc.clone();
+    if doc.videos.len() != req.videos.len() {
+        return Err("The menu doesn't match the videos. Open the Menu editor and check it".into());
+    }
+    for (d, v) in doc.videos.iter_mut().zip(&req.videos) {
+        d.path = v.path.clone();
+        d.duration = v.duration;
+        let names: Vec<String> = d.chapters.iter().map(|c| c.name.clone()).collect();
+        d.chapters = v
+            .marks()
+            .into_iter()
+            .enumerate()
+            .map(|(i, at)| dvdino_menu::Chapter { at, name: names.get(i).cloned().unwrap_or_default() })
+            .collect();
+    }
+    Ok(doc)
+}
+
+/// Робить меню: для кожної сторінки фон і підсвітку (PNG), нерухомий кадр MPEG-2 (FFmpeg)
+/// і кнопки (spumux). Повертає сторінки й імена готових файлів меню в робочій папці.
+fn build_menu(ctx: &Ctx, work: &Path, req: &BuildRequest, m: &MenuRequest) -> Result<(Vec<dvdino_menu::Page>, Vec<String>), String> {
     let ffmpeg = tools::resolve(ctx.dir.as_deref(), "ffmpeg").ok_or("FFmpeg not found")?;
     let spumux = tools::resolve(ctx.dir.as_deref(), "spumux").ok_or("spumux not found")?;
     ctx.log("— Building the disc menu");
     ctx.progress(Step::Menu, 0.0, 0, "");
+    let doc = disc_doc(req, m)?;
+    let pages = dvdino_menu::expand(&doc)?;
     let h = req.standard.height();
-    let lay = dvdino_menu::layout(&m.menu)?;
-    let pic = match &m.picture {
-        Some(p) => Some(menu::load_picture(ctx.dir.as_deref(), p)?),
-        None => None,
-    };
-    let save = |pm: tiny_skia::Pixmap, name: &str| pm.save_png(work.join(name)).map_err(|e| format!("Couldn't save {name}: {e}"));
-    save(dvdino_menu::render_background(&m.menu, &lay, pic.as_ref(), h), "menu_bg.png")?;
-    save(dvdino_menu::render_subpicture(&lay, m.menu.highlight_rgb(), h, None), "menu_hl.png")?;
-    save(dvdino_menu::render_subpicture(&lay, m.menu.select_rgb(), h, None), "menu_sel.png")?;
-    std::fs::write(work.join("menu.xml"), dvdino_menu::spumux_xml(&lay, h, "menu_hl.png", "menu_sel.png"))
-        .map_err(|e| format!("Couldn't write menu.xml: {e}"))?;
-    ctx.progress(Step::Menu, 30.0, 0, "");
+    let hl = dvdino_menu::parse_hex(&doc.highlight).unwrap_or(dvdino_menu::LIME);
+    let sel = dvdino_menu::select_rgb(hl);
+    let n = pages.len();
+    let mut vobs = Vec::with_capacity(n);
+    for (i, page) in pages.iter().enumerate() {
+        ctx.check()?;
+        ctx.log(format!("  menu {} of {n}: {}", i + 1, page.name));
+        let assets = menu::load_assets(ctx.dir.as_deref(), &doc, &[page])?;
+        let (bg, hlp, selp, xml, mpg, spu) = (
+            format!("menu{i}_bg.png"),
+            format!("menu{i}_hl.png"),
+            format!("menu{i}_sel.png"),
+            format!("menu{i}.xml"),
+            format!("menu{i}.mpg"),
+            format!("menu{i}_spu.mpg"),
+        );
+        let save = |pm: tiny_skia::Pixmap, name: &str| pm.save_png(work.join(name)).map_err(|e| format!("Couldn't save {name}: {e}"));
+        save(dvdino_menu::render_background(page, &assets, h), &bg)?;
+        save(dvdino_menu::render_subpicture(page, doc.look, hl, h, None), &hlp)?;
+        save(dvdino_menu::render_subpicture(page, doc.look, sel, h, None), &selp)?;
+        std::fs::write(work.join(&xml), dvdino_menu::spumux_xml(page, h, &hlp, &selp)).map_err(|e| format!("Couldn't write {xml}: {e}"))?;
 
-    let mut cmd = tools::command(&ffmpeg);
-    cmd.current_dir(work).args(dvd::menu_ffmpeg_args("menu_bg.png", "menu.mpg", req.standard));
-    run_lines(ctx, cmd, |_| {}).map_err(|e| format!("Couldn't make the menu video ({e})"))?;
-    ctx.progress(Step::Menu, 70.0, 0, "");
+        let mut cmd = tools::command(&ffmpeg);
+        cmd.current_dir(work).args(dvd::menu_ffmpeg_args(&bg, &mpg, req.standard));
+        run_lines(ctx, cmd, |_| {}).map_err(|e| format!("Couldn't make the menu video ({e})"))?;
 
-    // spumux читає MPEG зі stdin і пише результат у stdout.
-    let input = std::fs::File::open(work.join("menu.mpg")).map_err(|e| e.to_string())?;
-    let output = std::fs::File::create(work.join("menu_spu.mpg")).map_err(|e| e.to_string())?;
-    let mut cmd = tools::command(&spumux);
-    cmd.current_dir(work).args(["-m", "dvd", "-s", "0", "menu.xml"]);
-    cmd.env("VIDEO_FORMAT", if req.standard == Standard::Pal { "PAL" } else { "NTSC" });
-    run_redirect(ctx, cmd, input, output).map_err(|e| format!("spumux couldn't add the menu buttons ({e})"))?;
-    let len = std::fs::metadata(work.join("menu_spu.mpg")).map(|m| m.len()).unwrap_or(0);
-    if len < 10_000 {
-        return Err("spumux finished, but the menu file is empty".into());
+        // spumux читає MPEG зі stdin і пише результат у stdout.
+        let input = std::fs::File::open(work.join(&mpg)).map_err(|e| e.to_string())?;
+        let output = std::fs::File::create(work.join(&spu)).map_err(|e| e.to_string())?;
+        let mut cmd = tools::command(&spumux);
+        cmd.current_dir(work).args(["-m", "dvd", "-s", "0", &xml]);
+        cmd.env("VIDEO_FORMAT", if req.standard == Standard::Pal { "PAL" } else { "NTSC" });
+        run_redirect(ctx, cmd, input, output).map_err(|e| format!("spumux couldn't add the menu buttons ({e})"))?;
+        let len = std::fs::metadata(work.join(&spu)).map(|m| m.len()).unwrap_or(0);
+        if len < 10_000 {
+            return Err("spumux finished, but the menu file is empty".into());
+        }
+        let _ = std::fs::remove_file(work.join(&mpg));
+        vobs.push(spu);
+        ctx.progress(Step::Menu, (i + 1) as f64 / n as f64 * 100.0, 0, "");
     }
-    ctx.progress(Step::Menu, 100.0, 0, "");
-    Ok("menu_spu.mpg".into())
+    Ok((pages, vobs))
 }
 
 /// Як `run_lines`, але stdin і stdout програми — файли; у журнал іде лише stderr.
@@ -352,7 +398,7 @@ fn run_redirect(ctx: &Ctx, mut cmd: std::process::Command, input: std::fs::File,
     }
 }
 
-fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String], menu_vob: Option<&str>) -> Result<PathBuf, String> {
+fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String], menu: Option<&(Vec<dvdino_menu::Page>, Vec<String>)>) -> Result<PathBuf, String> {
     let dvdauthor = tools::resolve(ctx.dir.as_deref(), "dvdauthor").ok_or("dvdauthor not found")?;
     ctx.log("— Building the DVD structure (VIDEO_TS)");
     ctx.progress(Step::Author, 0.0, 0, "");
@@ -360,14 +406,14 @@ fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String], menu_vob
         .videos
         .iter()
         .zip(files)
-        .map(|(v, f)| AuthorTitle { file: f.clone(), marks: dvd::chapter_marks(v.duration, v.chapters) })
+        .map(|(v, f)| AuthorTitle { file: f.clone(), marks: v.marks() })
         .collect();
     // Лише відносні імена латиницею: dvdauthor на Windows не любить кирилицю в шляхах.
-    let xml = match (menu_vob, &req.menu) {
-        (Some(vob), Some(m)) => {
+    let xml = match (menu, &req.menu) {
+        (Some((pages, vobs)), Some(m)) => {
             let refs: Vec<dvdino_menu::TitleRef> =
                 titles.iter().map(|t| dvdino_menu::TitleRef { file: t.file.clone(), chapters: dvd::chapters_csv(&t.marks) }).collect();
-            dvdino_menu::dvdauthor_xml("dvd", req.standard.dvdauthor_format(), vob, &refs, &m.menu, m.after)
+            dvdino_menu::dvdauthor_xml("dvd", req.standard.dvdauthor_format(), vobs, &refs, pages, m.doc.after)
         }
         _ => dvd::dvdauthor_xml("dvd", req.standard, &titles),
     };
@@ -381,7 +427,7 @@ fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String], menu_vob
         return Err("dvdauthor finished, but VIDEO_TS wasn't created".into());
     }
     // Проміжні файли більше не потрібні — звільняємо місце.
-    for f in files.iter().map(String::as_str).chain(menu_vob) {
+    for f in files.iter().chain(menu.into_iter().flat_map(|m| m.1.iter())) {
         let _ = std::fs::remove_file(work.join(f));
     }
     ctx.progress(Step::Author, 100.0, 0, "");
@@ -466,6 +512,18 @@ fn move_dir(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn problem_text(p: &dvdino_menu::Problem) -> String {
+    use dvdino_menu::ProblemKind::*;
+    let what = match p.kind {
+        NoAction => format!("the button “{}” does nothing", p.label),
+        Overlap => format!("buttons overlap ({})", p.label),
+        NoButtons => "there are no buttons".to_string(),
+        TooManyButtons => format!("too many buttons ({})", p.label),
+        OutsideSafe => format!("“{}” is outside the safe zone", p.label),
+    };
+    format!("{what} in “{}”", p.page_name)
+}
+
 /// Перевірки до старту, щоб не перекодовувати годину і лише тоді дізнатися про проблему.
 pub fn validate(req: &BuildRequest) -> Result<dvd::Plan, String> {
     if req.videos.is_empty() {
@@ -477,13 +535,16 @@ pub fn validate(req: &BuildRequest) -> Result<dvd::Plan, String> {
         }
     }
     if let Some(m) = &req.menu {
-        dvdino_menu::layout(&m.menu)?;
-        if !m.menu.items.is_empty() && m.menu.items.len() != req.videos.len() {
-            return Err("The menu buttons don't match the videos. Open the Menu editor and check them".into());
+        let doc = disc_doc(req, m)?;
+        let pages = dvdino_menu::expand(&doc)?;
+        if let Some(p) = dvdino_menu::check(&pages).into_iter().find(|p| p.blocks) {
+            return Err(format!("The menu isn't ready: {}. Open the Menu editor and check it", problem_text(&p)));
         }
-        if let Some(p) = &m.picture {
-            if !Path::new(p).is_file() {
-                return Err(format!("The menu picture wasn't found: {p}"));
+        for p in &pages {
+            if let Some(pic) = p.needs().0 {
+                if !Path::new(&pic).is_file() {
+                    return Err(format!("The menu picture wasn't found: {pic}"));
+                }
             }
         }
     }
@@ -579,12 +640,12 @@ fn run_inner(ctx: &Ctx, req: &BuildRequest) -> Result<Option<String>, String> {
             if req.disc == DiscType::Dvd5 { "DVD-5" } else { "DVD-9" }
         ));
     }
-    let menu_vob = match &req.menu {
+    let menu = match &req.menu {
         Some(m) => Some(build_menu(ctx, &work.0, req, m)?),
         None => None,
     };
     ctx.check()?;
-    let dvd_dir = author(ctx, &work.0, req, &files, menu_vob.as_deref())?;
+    let dvd_dir = author(ctx, &work.0, req, &files, menu.as_ref())?;
     ctx.check()?;
 
     match &req.output {
@@ -618,6 +679,49 @@ fn run_inner(ctx: &Ctx, req: &BuildRequest) -> Result<Option<String>, String> {
 mod tests {
     use super::*;
 
+    /// Меню за замовчуванням — те саме, що створює інтерфейс (src/lib/menuDesign.ts).
+    const SAMPLE: &str = include_str!("../menu/examples/sample.json");
+
+    fn sample_for(videos: &[BuildVideo]) -> dvdino_menu::Doc {
+        let mut d: dvdino_menu::Doc = serde_json::from_str(SAMPLE).unwrap();
+        d.videos = videos
+            .iter()
+            .map(|v| dvdino_menu::VideoRef {
+                label: v.name.clone(),
+                path: v.path.clone(),
+                duration: v.duration,
+                chapters: v.marks().into_iter().map(|at| dvdino_menu::Chapter { at, name: String::new() }).collect(),
+            })
+            .collect();
+        // Кнопки на кожне відео з прикладу: лишаємо стільки, скільки відео.
+        let n = videos.len();
+        d.screens[0].elements.retain(|e| !matches!(e.action, dvdino_menu::Action::Play { video } if video >= n));
+        d
+    }
+
+    #[test]
+    fn menu_blocks_build_when_a_button_does_nothing() {
+        let v = BuildVideo { path: "a.mp4".into(), name: "a".into(), duration: 60.0, chapters: 1, has_audio: true, marks: None };
+        let mut doc = sample_for(std::slice::from_ref(&v));
+        let pages = dvdino_menu::expand(&doc).unwrap();
+        assert!(dvdino_menu::check(&pages).iter().all(|p| !p.blocks), "{:?}", dvdino_menu::check(&pages));
+        doc.screens[0].elements[2].action = dvdino_menu::Action::None;
+        let req = BuildRequest {
+            name: "x".into(),
+            videos: vec![v],
+            standard: Standard::Pal,
+            disc: DiscType::Dvd5,
+            quality: Quality::Auto,
+            output: Output::Folder { path: "o".into() },
+            menu: Some(MenuRequest { doc }),
+        };
+        let e = disc_doc(&req, req.menu.as_ref().unwrap()).and_then(|d| {
+            let pages = dvdino_menu::expand(&d)?;
+            dvdino_menu::check(&pages).into_iter().find(|p| p.blocks).map(|p| problem_text(&p)).ok_or_else(String::new)
+        });
+        assert!(e.unwrap().contains("does nothing"));
+    }
+
     #[test]
     fn steps_depend_on_output() {
         assert_eq!(steps_for(&Output::Folder { path: "x".into() }, false), vec![Step::Encode, Step::Author]);
@@ -636,14 +740,16 @@ mod tests {
         let r: BuildRequest = serde_json::from_str(j).unwrap();
         assert!(matches!(r.output, Output::Disc { verify: true, .. }));
         assert!(r.menu.is_none());
-        let j3 = r##"{"name":"x","standard":"PAL","disc":"DVD-5","quality":"auto","videos":[],
-          "output":{"kind":"folder","path":"o"},
-          "menu":{"title":"Літо","playAll":true,"playAllLabel":"Play all","items":["A","B"],"preset":"night",
-                  "highlight":"#AEFF00","picture":null,"after":"next"}}"##;
-        let r3: BuildRequest = serde_json::from_str(j3).unwrap();
+        let j3 = format!(
+            r#"{{"name":"x","standard":"PAL","disc":"DVD-5","quality":"auto",
+              "videos":[{{"path":"a.mp4","name":"a.mp4","duration":600,"chapters":2,"hasAudio":true,"marks":[0,250.5]}}],
+              "output":{{"kind":"folder","path":"o"}},"menu":{{"doc":{SAMPLE}}}}}"#
+        );
+        let r3: BuildRequest = serde_json::from_str(&j3).unwrap();
+        assert_eq!(r3.videos[0].marks(), vec![0.0, 250.5]);
         let m = r3.menu.unwrap();
-        assert_eq!(m.after, dvdino_menu::After::Next);
-        assert_eq!(m.menu.items.len(), 2);
+        assert_eq!(m.doc.after, dvdino_menu::After::Menu);
+        assert!(m.doc.screens[0].elements.len() > 3);
         let j2 = r#"{"name":"x","standard":"NTSC","disc":"DVD-9","quality":"best","videos":[],"output":{"kind":"iso","path":"o.iso"}}"#;
         let r2: BuildRequest = serde_json::from_str(j2).unwrap();
         assert!(matches!(r2.output, Output::Iso { .. }));
@@ -684,6 +790,7 @@ mod tests {
             duration: dur,
             chapters: 1,
             has_audio: audio,
+            marks: None,
         };
         let logs = Arc::new(Mutex::new(Vec::new()));
         let last_pct = Arc::new(Mutex::new(0.0f64));
@@ -726,22 +833,16 @@ mod tests {
                 let dir = tmp.join(format!("menu-{std:?}"));
                 rm.standard = std;
                 rm.output = Output::Folder { path: dir.to_string_lossy().into() };
-                rm.menu = Some(MenuRequest {
-                    menu: dvdino_menu::Menu {
-                        title: "Літо 2025".into(),
-                        play_all: true,
-                        play_all_label: "Play all".into(),
-                        items: vec!["Широке відео".into(), "Vertical".into()],
-                        preset: dvdino_menu::Preset::Night,
-                        highlight: "#AEFF00".into(),
-                    },
-                    picture: None,
-                    after: dvdino_menu::After::Menu,
-                });
+                // Перше відео ділимо на дві глави — буде меню глав із кадрами.
+                rm.videos[0].marks = Some(vec![0.0, 2.0]);
+                let doc = sample_for(&rm.videos);
+                rm.menu = Some(MenuRequest { doc });
                 let dm = run(None, rm, Arc::new(AtomicBool::new(false)), report.clone());
                 assert!(dm.ok, "{:?}\n{}", dm.error, logs.lock().unwrap().join("\n"));
                 assert!(dir.join("VIDEO_TS/VTS_01_0.VOB").is_file(), "menu VOB is missing");
                 assert!(dir.join("VIDEO_TS/VTS_01_0.IFO").is_file());
+                let log = logs.lock().unwrap().join("\n");
+                assert!(log.contains("menu 2 of 2"), "no chapter menu page in the log");
             }
         } else {
             eprintln!("пропуск меню: немає spumux");
@@ -768,7 +869,14 @@ mod tests {
             .split(';')
             .map(|p| {
                 let i = crate::media::probe(None, p).unwrap();
-                BuildVideo { path: p.into(), name: i.name, duration: i.duration, chapters: dvd::default_chapters(i.duration), has_audio: i.has_audio }
+                BuildVideo {
+                    path: p.into(),
+                    name: i.name,
+                    duration: i.duration,
+                    chapters: dvd::default_chapters(i.duration),
+                    has_audio: i.has_audio,
+                    marks: None,
+                }
             })
             .collect();
         let report: Reporter = Arc::new(|e| {

@@ -76,16 +76,17 @@ fn plan_disc(durations: Vec<f64>, disc: dvd::DiscType, quality: dvd::Quality) ->
     dvd::plan(&durations, disc, quality)
 }
 
-/// Меню з підсвіченою кнопкою для сторінки Menu editor (той самий малюнок, що піде на диск).
+/// Сторінка меню з підсвіченою кнопкою для Menu editor (той самий малюнок, що піде на диск).
 #[tauri::command]
 async fn menu_preview(
     app: tauri::AppHandle,
     menu: menu::MenuRequest,
+    page: String,
     selected: Option<usize>,
     pressed: bool,
 ) -> Result<menu::MenuPreview, String> {
     let dir = tools::tools_dir(&app);
-    tauri::async_runtime::spawn_blocking(move || menu::preview(dir.as_deref(), &menu, selected, pressed))
+    tauri::async_runtime::spawn_blocking(move || menu::preview(dir.as_deref(), &menu, &page, selected, pressed))
         .await
         .map_err(|e| e.to_string())?
 }

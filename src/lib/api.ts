@@ -3,6 +3,7 @@
 // подивитися сторінки без програми.
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { Doc } from "./menuDesign";
 
 export type Standard = "PAL" | "NTSC";
 export type DiscType = "DVD-5" | "DVD-9";
@@ -12,21 +13,41 @@ export type Step = "encode" | "menu" | "author" | "iso" | "burn" | "verify";
 export type MenuPreset = "night" | "graphite" | "ocean" | "forest" | "plum";
 export type AfterVideo = "menu" | "next";
 
-/** Меню диска, як його малює Rust-частина (крейт dvdino-menu). */
-export type MenuSpec = {
-  title: string;
-  playAll: boolean;
-  playAllLabel: string;
-  items: string[];
-  preset: MenuPreset;
-  highlight: string;
-  picture: string | null;
-  after: AfterVideo;
-};
+/** Меню диска для Rust-частини (крейт dvdino-menu). */
+export type MenuRequest = { doc: Doc };
 
-/** Кнопка меню: плашка в кадрі 720×540 і куди ведуть стрілки пульта (номери з 0). */
-export type MenuButton = { label: string; play: boolean; x: number; y: number; w: number; h: number; up: number; down: number; left: number; right: number };
-export type MenuPreview = { png: string; buttons: MenuButton[]; columns: number };
+export type Target =
+  | { type: "playAll" }
+  | { type: "play"; video: number }
+  | { type: "chapter"; video: number; chapter: number }
+  | { type: "page"; page: number };
+export type ItemKind = "text" | "button" | "bar" | "thumb" | "grid";
+/** Одна річ на сторінці меню: прямокутник у кадрі 720×540. */
+export type MenuItem = {
+  el: string | null;
+  role: string | null;
+  kind: ItemKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  button: number | null;
+  target: Target | null;
+};
+export type PageKind =
+  | { type: "screen"; screen: number }
+  | { type: "picker" }
+  | { type: "chapters"; video: number; page: number; pages: number };
+export type MenuPage = { key: string; name: string; kind: PageKind; items: MenuItem[]; buttons: number[]; nav: [number, number, number, number][] };
+export type ProblemKind = "noAction" | "outsideSafe" | "overlap" | "noButtons" | "tooManyButtons";
+export type Problem = { kind: ProblemKind; page: string; pageName: string; el: string | null; label: string; blocks: boolean };
+export type MenuPreview = {
+  png: string;
+  page: MenuPage;
+  pages: { key: string; name: string; kind: PageKind }[];
+  problems: Problem[];
+};
 
 export type VideoInfo = {
   path: string;
@@ -81,7 +102,7 @@ export type Done = { ok: boolean; cancelled: boolean; error: string | null; outp
 
 export type BuildRequest = {
   name: string;
-  videos: { path: string; name: string; duration: number; chapters: number; hasAudio: boolean }[];
+  videos: { path: string; name: string; duration: number; chapters: number; hasAudio: boolean; marks: number[] | null }[];
   standard: Standard;
   disc: DiscType;
   quality: Quality;
@@ -89,7 +110,7 @@ export type BuildRequest = {
     | { kind: "disc"; driveId: string; verify: boolean; alsoIso: string | null }
     | { kind: "iso"; path: string }
     | { kind: "folder"; path: string };
-  menu: MenuSpec | null;
+  menu: MenuRequest | null;
 };
 
 export const MOCK = import.meta.env.DEV && new URLSearchParams(location.search).has("mock");
@@ -111,20 +132,14 @@ export async function planDisc(durations: number[], disc: DiscType, quality: Qua
   return invoke<Plan>("plan_disc", { durations, disc, quality });
 }
 
-export async function menuPreview(menu: MenuSpec, selected: number | null, pressed: boolean): Promise<MenuPreview> {
+export async function menuPreview(menu: MenuRequest, page: string, selected: number | null, pressed: boolean): Promise<MenuPreview> {
   if (MOCK || !isTauri()) {
-    // У браузері малювати нічим — лише розкладка кнопок для перевірки сторінки.
-    const labels = [...(menu.playAll ? [menu.playAllLabel] : []), ...menu.items];
-    const n = labels.length;
-    return {
-      png: "",
-      columns: 1,
-      buttons: labels.map((label, i) => ({
-        label, play: menu.playAll && i === 0, x: 72, y: 205 + i * 58, w: 300, h: 44, up: (i + n - 1) % n, down: (i + 1) % n, left: i, right: i,
-      })),
-    };
+    // У браузері малювати нічим — лише список сторінок, щоб можна було подивитися редактор.
+    const pages = menu.doc.screens.map((sc, i) => ({ key: `s:${sc.id}`, name: sc.name, kind: { type: "screen", screen: i } as PageKind }));
+    const p = pages.find((x) => x.key === page) ?? pages[0];
+    return { png: "", page: { ...p, items: [], buttons: [], nav: [] }, pages, problems: [] };
   }
-  return invoke<MenuPreview>("menu_preview", { menu, selected, pressed });
+  return invoke<MenuPreview>("menu_preview", { menu, page, selected, pressed });
 }
 
 export async function probeVideos(paths: string[]): Promise<ProbeResult[]> {

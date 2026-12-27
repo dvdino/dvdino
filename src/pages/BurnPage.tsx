@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { t } from "../i18n";
-import { inApp, type Mode, type Step } from "../lib/api";
+import { inApp, menuPreview, type Mode, type Step } from "../lib/api";
 import { cancelBuild, chooseFolder, chooseIsoPath, refreshDrives, startBuild } from "../lib/actions";
-import { fmtDur, fmtGb, fmtNum, MAX_MENU_BUTTONS, menuButtonCount, readyVideos, update, useStore, VIDEO_COLORS } from "../lib/store";
+import { fmtDur, fmtGb, fmtNum, menuSpec, readyVideos, update, useStore, VIDEO_COLORS } from "../lib/store";
+import { problemText } from "./menuText";
 import type { View } from "../components/Sidebar";
 import { Status } from "../components/Status";
 import { CapacityBar } from "../components/CapacityBar";
@@ -76,6 +77,24 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
     if (s.mode === "disc" && s.drives === null) void refreshDrives();
   }, [s.mode, s.drives]);
 
+  // Перевірки меню (ті самі, що в редакторі): скільки сторінок і чи щось не дасть записати диск.
+  const spec = menuSpec(s);
+  const specKey = JSON.stringify(spec);
+  useEffect(() => {
+    if (!spec || !app) return;
+    let live = true;
+    menuPreview(spec, "", null, false)
+      .then((r) => {
+        const bad = r.problems.find((p) => p.blocks);
+        if (live) update({ menuStatus: { pages: r.pages.length, blocking: bad ? problemText(bad) : null } });
+      })
+      .catch((e) => live && update({ menuStatus: { pages: 0, blocking: String(e) } }));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specKey, app]);
+
   const drive = s.drives?.find((d) => d.id === s.driveId) ?? null;
   const need = plan?.totalBytes ?? 0;
   const driveOk =
@@ -86,10 +105,9 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
     [videos.length > 0, videos.length ? b.chkVideos : b.chkNoVideos, videos.length ? "" : b.add, "project"],
     [!!plan?.fits, plan?.fits || !videos.length ? b.chkFits(s.disc) : b.chkNoFit(s.disc), plan?.fits ? "" : b.change, "project"],
   ];
-  if (s.menuOn) {
-    const n = menuButtonCount(s);
-    const ok = n > 0 && n <= MAX_MENU_BUTTONS;
-    checks.push([ok, ok ? b.chkMenu(n) : b.chkMenuBad, ok ? "" : b.change, "editor"]);
+  if (s.menuOn && s.menuStatus) {
+    const ok = !s.menuStatus.blocking;
+    checks.push([ok, ok ? b.chkMenu(s.menuStatus.pages) : s.menuStatus.blocking!, ok ? "" : b.change, "editor"]);
   }
   if (s.mode === "disc") {
     let text: string = b.chkDisc;
