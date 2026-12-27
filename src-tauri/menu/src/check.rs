@@ -54,7 +54,7 @@ pub fn check(pages: &[Page]) -> Vec<Problem> {
                 add(ProblemKind::NoAction, it.el.clone(), &it.label, true);
             }
             // Для кнопки глави міряємо сам кадр і підпис, без рамки підсвітки.
-            let r = match it.thumb {
+            let r = match &it.thumb {
                 Some(t) => crate::model::Rect { x: t.rect.x, y: t.rect.y, w: t.rect.w, h: it.y + it.h - 8.0 - t.rect.y },
                 None => it.rect(),
             };

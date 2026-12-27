@@ -2,7 +2,7 @@
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
 import { editDesign, fromInfo, getState, menuSpec, readyVideos, uid, update, type Video } from "./store";
-import { cleanMarks } from "./menuDesign";
+import { cleanMarks, type ThumbSrc } from "./menuDesign";
 import { t } from "../i18n";
 
 const VIDEO_EXT = ["mp4", "mov", "mkv", "avi", "m4v", "mpg", "mpeg", "m2ts", "mts", "ts", "wmv", "webm", "flv", "3gp", "vob", "dv"];
@@ -53,12 +53,36 @@ export async function pickVideos() {
 const IMAGE_EXT = ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff", "gif"];
 
 /** Фото для фону екрана `screen` (id) або шаблону меню глав (`null`). */
-export async function pickMenuPicture(screen: string | null) {
+/** Вибрати картинку (фон меню, кадр глави чи відео). Повертає шлях або null. */
+export async function pickImage(): Promise<string | null> {
   const e = t.pages.editor;
   const r = api.MOCK
     ? await api.browserPick("image/*", false).then((f) => (f[0] ? `${URL.createObjectURL(f[0])}#${f[0].name}` : null))
     : await open({ multiple: false, title: e.pictureTitle, filters: [{ name: e.pictureFilter, extensions: IMAGE_EXT }] });
-  if (!r || Array.isArray(r)) return;
+  return !r || Array.isArray(r) ? null : r;
+}
+
+/** Свій кадр глави: момент із відео або картинка; null — кадр за замовчуванням. */
+export function setChapterThumb(id: string, index: number, src: ThumbSrc | null) {
+  update((s) => ({
+    videos: s.videos.map((v) => {
+      if (v.id !== id) return v;
+      const list = [...(v.chapterThumbs ?? [])];
+      while (list.length <= index) list.push(null);
+      list[index] = src;
+      return { ...v, chapterThumbs: list };
+    }),
+  }));
+}
+
+/** Кадр відео в меню вибору відео; undefined — за замовчуванням. */
+export function setMenuThumb(id: string, src: ThumbSrc | undefined) {
+  update((s) => ({ videos: s.videos.map((v) => (v.id === id ? { ...v, menuThumb: src } : v)) }));
+}
+
+export async function pickMenuPicture(screen: string | null) {
+  const r = await pickImage();
+  if (!r) return;
   editDesign((d) => {
     const bg = screen === null ? d.chapters.bg : d.screens.find((x) => x.id === screen)?.bg;
     if (bg) {
@@ -111,13 +135,13 @@ export function setChapterNames(id: string, names: string[]) {
   update((s) => ({ videos: s.videos.map((v) => (v.id === id ? { ...v, chapterNames: names } : v)) }));
 }
 
-/** Свої глави відео з редактора меню: початки (секунди) і назви. */
-export function setChapterMarks(id: string, marks: number[] | undefined, names: string[]) {
+/** Свої глави відео з редактора меню: початки (секунди), назви і свої кадри. */
+export function setChapterMarks(id: string, marks: number[] | undefined, names: string[], thumbs?: (ThumbSrc | null)[]) {
   update((s) => ({
     videos: s.videos.map((v) => {
       if (v.id !== id) return v;
       const m = marks ? cleanMarks(marks, v.duration) : undefined;
-      return { ...v, marks: m, chapters: m ? m.length : v.defaultChapters, chapterNames: names };
+      return { ...v, marks: m, chapters: m ? m.length : v.defaultChapters, chapterNames: names, chapterThumbs: thumbs ?? v.chapterThumbs };
     }),
   }));
 }

@@ -1,5 +1,6 @@
 // Стан проєкту й збірки. Один простий сховок на всю програму: сторінки читають його через
 // useStore і змінюють через update. Проєкт зберігається між запусками (localStorage).
+import type { ThumbSrc } from "./menuDesign";
 import { useSyncExternalStore } from "react";
 import type { AfterVideo, DiscType, Done, Drive, MenuPreset, MenuRequest, Mode, Plan, Progress, Quality, Standard, VideoInfo } from "./api";
 import { t } from "../i18n";
@@ -20,6 +21,10 @@ export type Video = {
   marks?: number[];
   /** Назви глав (за номером), для меню глав. */
   chapterNames?: string[];
+  /** Свої кадри глав (за номером): момент із відео або своя картинка. */
+  chapterThumbs?: (ThumbSrc | null)[];
+  /** Кадр цього відео в меню вибору відео. */
+  menuThumb?: ThumbSrc;
   /** Поки файл читається. */
   loading?: boolean;
   error?: string;

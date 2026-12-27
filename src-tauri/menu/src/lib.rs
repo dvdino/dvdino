@@ -18,7 +18,7 @@ pub mod render;
 pub use author::{button_rect, dvdauthor_xml, spumux_xml, TitleRef};
 pub use check::{check, Problem, ProblemKind};
 pub use fonts::{installed_fonts, InstalledFont};
-pub use layout::{expand, hms_short, nav, parse_hex, Item, ItemKind, Page, PageKind, Target, H, MAX_BUTTONS, MAX_SCREENS, SAFE, W};
+pub use layout::{expand, hms_short, nav, parse_hex, thumb_time, Item, ItemKind, Page, PageKind, Target, H, MAX_BUTTONS, MAX_SCREENS, SAFE, W};
 pub use model::*;
 pub use render::{png_data_url, render_background, render_preview, render_subpicture, select_rgb, thumb_key, Assets, INK, LIME, WHITE};
 
@@ -65,7 +65,9 @@ mod tests {
             label: label.into(),
             path: String::new(),
             duration: minutes as f64 * 60.0,
-            chapters: (0..minutes.div_ceil(5).max(1)).map(|i| Chapter { at: i as f64 * 300.0, name: String::new() }).collect(),
+            chapters: (0..minutes.div_ceil(5).max(1)).map(|i| Chapter { at: i as f64 * 300.0, name: String::new(), thumb_at: None, picture: None }).collect(),
+            thumb_at: None,
+            picture: None,
         }
     }
 
@@ -100,6 +102,10 @@ mod tests {
                 pictures: true,
                 labels: LabelMode::Number,
                 picker_title: "Chapters".into(),
+                slots: Vec::new(),
+                frame: Frame::Rounded,
+                picker_pictures: false,
+                picker_slots: Vec::new(),
             },
             chapter_menus: true,
             videos: vec![video("Ichi The Killer", 3), video("Holiday 2025", 31)],
@@ -250,7 +256,7 @@ mod tests {
         assert_eq!([p.red(), p.green(), p.blue()], [0xAE, 0xFF, 0]);
         // Кадр глави малюється в своєму місці.
         let c = &pages[1];
-        let th = c.button(0).thumb.unwrap();
+        let th = c.button(0).thumb.clone().unwrap();
         let mut red = tiny_skia::Pixmap::new(32, 24).unwrap();
         red.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
         assets.thumbs.insert(thumb_key(th.video, th.at), red);
@@ -266,7 +272,7 @@ mod tests {
         let bg = render_background(&pages[0], &assets, 480);
         let px = bg.pixel(700, 470).unwrap();
         assert!((120..=135).contains(&px.red()), "{}", px.red());
-        assert_eq!(pages[0].needs().0.as_deref(), Some("p.jpg"));
+        assert_eq!(pages[0].needs().0, vec!["p.jpg".to_string()]);
         for preset in [Preset::Graphite, Preset::Ocean, Preset::Forest, Preset::Plum] {
             d.screens[0].bg = Background { preset, picture: None, dim: 0, color: None };
             render_background(&expand(&d).unwrap()[0], &assets, 480);
@@ -282,11 +288,46 @@ mod tests {
         let pages = expand(&d).unwrap();
         let c = &pages[1];
         assert_eq!(c.button(0).kind, ItemKind::Button);
-        assert_eq!(c.button(0).label, "Chapter 1 · 0:00");
-        assert_eq!(c.button(2).label, "At the beach · 10:00");
+        // З назвами — лише назва (без часу), щоб перемикач було видно одразу.
+        assert_eq!(c.button(0).label, "Chapter 1");
+        assert_eq!(c.button(2).label, "At the beach");
         assert!(check(&pages).is_empty(), "{:?}", check(&pages));
         d.chapters.per_page = 9;
         assert_eq!(expand(&d).unwrap().len(), 2, "7 chapters fit one page of 9");
+    }
+
+    #[test]
+    fn own_chapter_places_pictures_frames_and_picker_pictures() {
+        let mut d = doc();
+        d.videos[0].chapters = vec![
+            Chapter { at: 0.0, name: String::new(), thumb_at: None, picture: None },
+            Chapter { at: 60.0, name: String::new(), thumb_at: Some(75.0), picture: None },
+        ];
+        d.videos[1].chapters[1].picture = Some("ch.jpg".into());
+        d.videos[1].picture = Some("cover.jpg".into());
+        d.chapters.picker_pictures = true;
+        d.chapters.frame = Frame::Oval;
+        d.chapters.slots = vec![None, Some(Rect { x: 300.0, y: 10.0, w: 200.0, h: 150.0 })];
+        let pages = expand(&d).unwrap();
+        // Меню вибору відео — кадри, у другого відео своя картинка.
+        let picker = &pages[1];
+        assert_eq!(picker.kind, PageKind::Picker);
+        assert_eq!(picker.button(0).kind, ItemKind::Thumb);
+        assert_eq!(picker.button(1).thumb.as_ref().unwrap().picture.as_deref(), Some("cover.jpg"));
+        assert!(picker.needs().0.contains(&"cover.jpg".to_string()));
+        // Свій момент кадру, свої місце й розмір другого кадру, вид рамки.
+        let c = &pages[2];
+        let t1 = c.button(1).thumb.clone().unwrap();
+        assert_eq!(t1.at, 75.0);
+        assert_eq!(t1.frame, Frame::Oval);
+        assert_eq!((t1.rect.x, t1.rect.y, t1.rect.w, t1.rect.h), (d.chapters.grid.x + 300.0, d.chapters.grid.y + 10.0, 200.0, 150.0));
+        assert_eq!(c.button(0).thumb.clone().unwrap().at, 2.0, "default frame is 2 s in");
+        assert_eq!(c.button(1).el.as_deref(), Some("slot:1"));
+        let h = &pages[3];
+        assert!(h.needs().0.contains(&"ch.jpg".to_string()));
+        // Підсвітка рамки малюється в межах 4 кольорів.
+        let sp = render_subpicture(c, d.look, [0xAE, 0xFF, 0x00], 576, None);
+        assert!(sp.pixels().iter().any(|p| p.alpha() > 0));
     }
 
     #[test]

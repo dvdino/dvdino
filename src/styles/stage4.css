@@ -190,7 +190,9 @@
 .look.on .demo.text { color: var(--on-acc); }
 
 .chlist { display: flex; flex-direction: column; gap: 6px; max-height: 270px; overflow-y: auto; padding-right: 2px; }
-.chrow { display: grid; grid-template-columns: 18px 74px minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
+.chrow { display: grid; grid-template-columns: 18px 74px minmax(0, 1fr); grid-auto-columns: 32px; grid-auto-flow: column; gap: 8px; align-items: center; }
+.chrow .chthumb { grid-column: 1 / -1; grid-row: 2; padding: 4px 0 6px 26px; }
+.chrow .x.on { color: var(--acc); border-color: #3E5A10; }
 .chrow .n { text-align: right; }
 .chrow .inp { min-height: 32px; font-size: 13px; }
 .chrow .time { text-align: center; padding: 0 6px; }
@@ -310,3 +312,35 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px 
 
 /* Рядок із заголовком і кнопкою не вищий за звичайний заголовок, щоб усі заголовки стояли рівно. */
 .row:has(> h2) > .btn, .row:has(> h2) > .row > .btn { margin-block: -9px; }
+
+/* ── Перетягування вкладки: напівпрозора копія йде за мишею, місце вкладки ледь видно ── */
+.etab-wrap.dragging { opacity: .3; }
+.etab-ghost {
+  position: absolute; bottom: 0; height: 44px; padding: 0 20px; display: flex; align-items: center; justify-content: center;
+  border-radius: 12px 12px 0 0; background: var(--panel); color: var(--ink); font-size: 14px; font-weight: 700;
+  opacity: .6; pointer-events: none; z-index: 4; box-shadow: 0 -5px 0 0 var(--acc), 0 8px 24px rgba(0, 0, 0, .4); white-space: nowrap;
+}
+.etab-ghost span { overflow: hidden; text-overflow: ellipsis; }
+
+/* ── Свій кадр глави чи відео ── */
+.tsrc { display: flex; flex-direction: column; gap: 8px; }
+.tsrc .seg button { min-height: 32px; font-size: 12px; }
+.tsrc .time { min-height: 32px; width: 96px; text-align: center; font-size: 13px; }
+.tsrc .time.bad { border-color: var(--warn); }
+.vthumb { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+
+/* ── Файли проєкту під редактором ── */
+.card.files { margin-top: 16px; gap: 12px; }
+.card.files .row .muted { font-size: 13px; }
+.filelist { display: flex; flex-wrap: wrap; gap: 8px; }
+.file {
+  display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px 0 6px; border-radius: 10px;
+  border: 1px solid var(--line2); background: var(--bg); cursor: grab; user-select: none; touch-action: none; max-width: 260px; font-size: 13px;
+}
+.file:hover { border-color: #44444c; }
+.file .fthumb {
+  flex: none; width: 44px; height: 32px; border-radius: 6px; background: #1C1C20 center / cover no-repeat;
+  background-image: linear-gradient(135deg, #26262B, #141416);
+}
+.file .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file.ghost { position: fixed; z-index: 50; pointer-events: none; opacity: .85; box-shadow: 0 12px 30px rgba(0, 0, 0, .5); cursor: grabbing; }

@@ -112,13 +112,7 @@ const THUMB_W: u32 = 288;
 const THUMB_H: u32 = 216;
 
 /// Звідки брати кадр: трохи після початку глави, бо на самому початку часто чорний екран.
-pub fn thumb_time(at: f64, duration: f64) -> f64 {
-    if duration > at + 4.0 {
-        at + 2.0
-    } else {
-        at
-    }
-}
+pub use dvdino_menu::thumb_time;
 
 /// Витягує один кадр відео в PNG 288×216 (з чорними смугами, якщо пропорції інші).
 pub fn extract_frame(dir: Option<&Path>, src: &Path, at: f64, out: &Path) -> Result<(), String> {
@@ -172,8 +166,8 @@ pub fn load_assets(dir: Option<&Path>, doc: &Doc, pages: &[&Page]) -> Result<Ass
     let mut a = Assets::default();
     let mut want: Vec<(usize, f64)> = Vec::new();
     for p in pages {
-        let (pic, thumbs) = p.needs();
-        if let Some(pic) = pic {
+        let (pics, thumbs) = p.needs();
+        for pic in pics {
             if let std::collections::hash_map::Entry::Vacant(e) = a.pictures.entry(pic) {
                 let pm = load_picture(dir, e.key())?;
                 e.insert(pm);
@@ -189,7 +183,7 @@ pub fn load_assets(dir: Option<&Path>, doc: &Doc, pages: &[&Page]) -> Result<Ass
         .into_iter()
         .filter_map(|(v, at)| {
             let vr = doc.videos.get(v)?;
-            (!vr.path.is_empty()).then(|| (v, at, PathBuf::from(&vr.path), thumb_time(at, vr.duration)))
+            (!vr.path.is_empty() && at <= vr.duration).then(|| (v, at, PathBuf::from(&vr.path), at))
         })
         .collect();
     let results: Vec<((usize, f64), Option<Pixmap>)> = std::thread::scope(|s| {

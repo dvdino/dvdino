@@ -47,7 +47,7 @@ type Item = MenuItem & {
   baseline: number;
   icon: string;
   right?: { s: string; x: number };
-  thumb?: { video: number; x: number; y: number; w: number; h: number };
+  thumb?: { video: number; at: number; x: number; y: number; w: number; h: number; frame: string; picture: string | null };
 };
 
 const pad = (s: number) => (s * 20) / 26;
@@ -134,56 +134,58 @@ function textGrid(r: { x: number; y: number; w: number; h: number }, labels: str
   });
 }
 
-function thumbGrid(
-  r: { x: number; y: number; w: number; h: number },
-  per: number,
-  video: number,
-  ch: [number, { at: number; name: string }][],
-  names: boolean,
-): Item[] {
+type Cell = { video: number; at: number; picture: string | null; label: string; right: string | null; target: Target };
+const thumbTime = (at: number, d: number) => (d > at + 4 ? at + 2 : at);
+
+// Як у Rust (thumb_grid): кадри купкою посередині сітки або на своїх місцях (slots).
+function thumbGrid(t: Doc["chapters"], per: number, cellsIn: Cell[], slots: (Doc["chapters"]["slots"] & object) | undefined, id: string): Item[] {
+  const r = t.grid;
+  const frame = t.frame ?? "rounded";
   const [cols, rows] = per === 4 ? [2, 2] : per === 6 ? [3, 2] : [3, 3];
+  const lsOf = (w: number) => Math.min(22, Math.max(11, (w / 144) * 16));
   let tw = (r.w - 20 * (cols - 1)) / cols;
   let th = tw * 0.75;
-  let ls = Math.min(22, Math.max(11, (tw / 144) * 16));
+  let ls = lsOf(tw);
   const avail = (r.h - 12 * (rows - 1)) / rows;
   if (th + ls * 1.75 > avail)
     for (let k = 0; k < 4; k++) {
       th = Math.max(20, avail - ls * 1.75);
       tw = th / 0.75;
-      ls = Math.min(22, Math.max(11, (tw / 144) * 16));
+      ls = lsOf(tw);
     }
   const ch_ = th + ls * 1.75;
-  // Як у Rust: кадри купкою посередині рамки, проміжки не ширші за 28 / 18.
   const gx = cols > 1 ? Math.min(28, Math.max(0, (r.w - tw * cols) / (cols - 1))) : 0;
   const gy = rows > 1 ? Math.min(18, Math.max(0, (r.h - ch_ * rows) / (rows - 1))) : 0;
   const x0 = r.x + Math.max(0, (r.w - (tw * cols + gx * (cols - 1))) / 2);
   const y0 = r.y + Math.max(0, (r.h - (ch_ * rows + gy * (rows - 1))) / 2);
-  return ch.map(([i, c], k) => {
-    const x = x0 + (k % cols) * (tw + gx);
-    const y = y0 + Math.floor(k / cols) * (ch_ + gy);
-    const time = hms(c.at);
-    const ttw = measure("manrope", ls, 0, time);
-    const label = names && c.name.trim() ? c.name.trim() : `Chapter ${i + 1}`;
+  const pad = frame === "photo" ? 5 : 0;
+  return cellsIn.map((c, k) => {
+    const slot = slots?.[k];
+    const [x, y, w, h, l] =
+      slot && slot.w >= 20
+        ? [r.x + slot.x, r.y + slot.y, slot.w, slot.w * 0.75, lsOf(slot.w)]
+        : [x0 + (k % cols) * (tw + gx), y0 + Math.floor(k / cols) * (ch_ + gy), tw, th, ls];
+    const rw = c.right ? measure("manrope", l, 0, c.right) : 0;
     return {
-      el: null,
+      el: `${id}:${k}`,
       role: null,
       kind: "thumb",
-      x: x - 6,
-      y: y - 6,
-      w: tw + 12,
-      h: th + ls * 1.75 + 8,
-      label,
+      x: x - 6 - pad,
+      y: y - 6 - pad,
+      w: w + 12 + 2 * pad,
+      h: h + l * 1.75 + 8 + 2 * pad,
+      label: c.label,
       button: null,
-      target: { type: "chapter", video, chapter: i },
+      target: c.target,
       font: "manrope",
-      size: ls,
+      size: l,
       spacing: 0,
       color: "#FFFFFF",
       textX: x,
-      baseline: y + th + ls * 1.45,
+      baseline: y + h + l * 1.45 + pad,
       icon: "none",
-      right: { s: time, x: x + tw - ttw },
-      thumb: { video, x, y, w: tw, h: th },
+      right: c.right ? { s: c.right, x: x + w - rw } : undefined,
+      thumb: { video: c.video, at: c.at, x, y, w, h, frame, picture: c.picture },
     } as Item;
   });
 }
@@ -270,11 +272,29 @@ function expand(doc: Doc): Page[] {
     ...t.grid,
   });
   if (picker !== null) {
-    const items = textGrid(
-      t.grid,
-      withCh.map((v) => doc.videos[v].label),
-      withCh.map((v) => ({ type: "page", page: first.get(v)![0] })),
-    );
+    const items = t.pickerPictures
+      ? thumbGrid(
+          t,
+          Math.min(9, Math.max(4, withCh.length)),
+          withCh.map((v) => {
+            const vr = doc.videos[v];
+            return {
+              video: v,
+              at: vr.thumbAt ?? thumbTime(vr.duration * 0.1, vr.duration),
+              picture: vr.picture || null,
+              label: vr.label,
+              right: null,
+              target: { type: "page", page: first.get(v)![0] } as Target,
+            };
+          }),
+          t.pickerSlots,
+          "pslot",
+        )
+      : textGrid(
+          t.grid,
+          withCh.map((v) => doc.videos[v].label),
+          withCh.map((v) => ({ type: "page", page: first.get(v)![0] })),
+        );
     items.push(gridItem(), ...tpl(t.pickerTitle, "CHOOSE A VIDEO", null, null));
     pages.push({
       key: "picker",
@@ -288,12 +308,27 @@ function expand(doc: Doc): Page[] {
     const [f, n] = first.get(v)!;
     const vid = doc.videos[v];
     for (let p = 0; p < n; p++) {
-      const slice = vid.chapters.map((c, i) => [i, c] as [number, { at: number; name: string }]).slice(p * per, p * per + per);
+      const slice = vid.chapters.map((c, i) => [i, c] as const).slice(p * per, p * per + per);
+      const names = t.labels === "names";
       const items = t.pictures
-        ? thumbGrid(t.grid, per, v, slice, t.labels === "names")
+        ? thumbGrid(
+            t,
+            per,
+            slice.map(([i, c]) => ({
+              video: v,
+              at: c.thumbAt ?? thumbTime(c.at, vid.duration),
+              picture: c.picture || null,
+              label: names && c.name.trim() ? c.name.trim() : `Chapter ${i + 1}`,
+              // Із назвами — лише назва, без часу.
+              right: names ? null : hms(c.at),
+              target: { type: "chapter", video: v, chapter: i } as Target,
+            })),
+            t.slots,
+            "slot",
+          )
         : textGrid(
             t.grid,
-            slice.map(([i, c]) => (t.labels === "names" && c.name.trim() ? `${c.name.trim()} · ${hms(c.at)}` : `Chapter ${i + 1} · ${hms(c.at)}`)),
+            slice.map(([i, c]) => (names ? c.name.trim() || `Chapter ${i + 1}` : `Chapter ${i + 1} · ${hms(c.at)}`)),
             slice.map(([i]) => ({ type: "chapter", video: v, chapter: i })),
           );
       items.push(
@@ -367,6 +402,14 @@ const THUMBS = [
   ["#F59E6B", "#3A2440"],
   ["#7A3E2A", "#2A140E"],
 ];
+
+function framePath(g: CanvasRenderingContext2D, frame: string, x: number, y: number, w: number, h: number, grow: number) {
+  [x, y, w, h] = [x - grow, y - grow, w + 2 * grow, h + 2 * grow];
+  if (frame === "oval") {
+    g.beginPath();
+    g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+  } else rr(g, x, y, w, h, frame === "square" ? (grow ? 2 : 0) : frame === "photo" ? 2 + grow * 0.4 : 6 + grow);
+}
 
 function rr(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   g.beginPath();
@@ -474,13 +517,28 @@ function draw(page: Page, buttons: Item[], doc: Doc, selected: number | null, pr
     }
     if (it.thumb) {
       const t = it.thumb;
-      const [c1, c2] = THUMBS[(t.video + (it.target?.type === "chapter" ? it.target.chapter : 0)) % THUMBS.length];
-      const lg = g.createLinearGradient(0, t.y, 0, t.y + t.h);
-      lg.addColorStop(0, c1);
-      lg.addColorStop(1, c2);
-      g.fillStyle = lg;
-      rr(g, t.x, t.y, t.w, t.h, 6);
-      g.fill();
+      if (t.frame === "photo") {
+        g.fillStyle = "#FFFFFF";
+        rr(g, t.x - 5, t.y - 5, t.w + 10, t.h + 10, 3);
+        g.fill();
+      }
+      g.save();
+      framePath(g, t.frame, t.x, t.y, t.w, t.h, 0);
+      g.clip();
+      const img = t.picture ? pictures.get(t.picture) : null;
+      if (img && img.naturalWidth) {
+        const k = Math.max(t.w / img.naturalWidth, t.h / img.naturalHeight);
+        g.drawImage(img, t.x + (t.w - img.naturalWidth * k) / 2, t.y + (t.h - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+      } else {
+        // У браузері кадрів із відео немає: кольорова заглушка, різна для різних моментів.
+        const [c1, c2] = THUMBS[(t.video * 3 + Math.round(t.at / 7)) % THUMBS.length];
+        const lg = g.createLinearGradient(0, t.y, 0, t.y + t.h);
+        lg.addColorStop(0, c1);
+        lg.addColorStop(1, c2);
+        g.fillStyle = lg;
+        g.fillRect(t.x, t.y, t.w, t.h);
+      }
+      g.restore();
     }
     drawLabel(g, it, it.color);
   }
@@ -492,7 +550,7 @@ function draw(page: Page, buttons: Item[], doc: Doc, selected: number | null, pr
       const t = b0.thumb;
       g.lineWidth = 4;
       g.strokeStyle = fill;
-      rr(g, t.x - 5, t.y - 5, t.w + 10, t.h + 10, 10);
+      framePath(g, t.frame, t.x, t.y, t.w, t.h, t.frame === "photo" ? 10 : 5);
       g.stroke();
       drawLabel(g, b0, fill);
     } else if (doc.look === "plate") {
@@ -563,7 +621,10 @@ export async function mockPreview(doc: Doc, key: string, selected: number | null
     pages.findIndex((p) => p.key === key) >= 0 ? pages.findIndex((p) => p.key === key) : prefix ? pages.findIndex((p) => p.key.startsWith(prefix)) : 0,
   );
   const p = pages[idx];
-  if (p.bg.picture && typeof Image !== "undefined") await loadPicture(p.bg.picture);
+  if (typeof Image !== "undefined") {
+    const pics = [p.bg.picture, ...p.items.map((i) => i.thumb?.picture)].filter((x): x is string => !!x);
+    await Promise.all(pics.map(loadPicture));
+  }
   const buttons: number[] = [];
   p.items.forEach((it, i) => {
     if (it.kind === "button" || it.kind === "thumb") {

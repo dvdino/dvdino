@@ -306,12 +306,21 @@ fn disc_doc(req: &BuildRequest, m: &MenuRequest) -> Result<dvdino_menu::Doc, Str
     for (d, v) in doc.videos.iter_mut().zip(&req.videos) {
         d.path = v.path.clone();
         d.duration = v.duration;
-        let names: Vec<String> = d.chapters.iter().map(|c| c.name.clone()).collect();
+        // Позначки глав беремо з відео, а назви й свої кадри — з меню (за номером глави).
+        let old = std::mem::take(&mut d.chapters);
         d.chapters = v
             .marks()
             .into_iter()
             .enumerate()
-            .map(|(i, at)| dvdino_menu::Chapter { at, name: names.get(i).cloned().unwrap_or_default() })
+            .map(|(i, at)| {
+                let o = old.get(i);
+                dvdino_menu::Chapter {
+                    at,
+                    name: o.map(|c| c.name.clone()).unwrap_or_default(),
+                    thumb_at: o.and_then(|c| c.thumb_at),
+                    picture: o.and_then(|c| c.picture.clone()),
+                }
+            })
             .collect();
     }
     Ok(doc)
@@ -542,7 +551,7 @@ pub fn validate(req: &BuildRequest) -> Result<dvd::Plan, String> {
             return Err(format!("The menu isn't ready: {}. Open the Menu editor and check it", problem_text(&p)));
         }
         for p in &pages {
-            if let Some(pic) = p.needs().0 {
+            for pic in p.needs().0 {
                 if !Path::new(&pic).is_file() {
                     return Err(format!("The menu picture wasn't found: {pic}"));
                 }

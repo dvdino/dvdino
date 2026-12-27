@@ -221,6 +221,31 @@ pub struct ChapterTemplate {
     pub labels: LabelMode,
     /// Назва меню вибору відео.
     pub picker_title: String,
+    /// Свої місця й розміри кадрів (за номером кадру на сторінці), відносно лівого верхнього
+    /// кута сітки; `w` — ширина кадру, висота — 3/4 від неї. `None` — місце із сітки.
+    #[serde(default)]
+    pub slots: Vec<Option<Rect>>,
+    /// Рамка кадрів.
+    #[serde(default)]
+    pub frame: Frame,
+    /// Меню вибору відео: кадри з відео (а не рядки тексту).
+    #[serde(default)]
+    pub picker_pictures: bool,
+    /// Свої місця кадрів у меню вибору відео (так само, як `slots`).
+    #[serde(default)]
+    pub picker_slots: Vec<Option<Rect>>,
+}
+
+/// Вигляд рамки кадру глави чи відео.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Frame {
+    #[default]
+    Rounded,
+    Square,
+    Oval,
+    /// Біла облямівка, як у фотокартки.
+    Photo,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -230,6 +255,12 @@ pub struct Chapter {
     pub at: f64,
     #[serde(default)]
     pub name: String,
+    /// Свій момент для кадру (секунди); інакше — 2 с після початку глави.
+    #[serde(default)]
+    pub thumb_at: Option<f64>,
+    /// Своя картинка замість кадру з відео.
+    #[serde(default)]
+    pub picture: Option<String>,
 }
 
 /// Відео на диску, як його бачить меню.
@@ -242,6 +273,11 @@ pub struct VideoRef {
     pub path: String,
     pub duration: f64,
     pub chapters: Vec<Chapter>,
+    /// Кадр для меню вибору відео: свій момент або своя картинка.
+    #[serde(default)]
+    pub thumb_at: Option<f64>,
+    #[serde(default)]
+    pub picture: Option<String>,
 }
 
 /// Усе меню диска.

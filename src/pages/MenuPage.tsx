@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { t } from "../i18n";
 import { inApp, listFonts, menuPreview, type InstalledFont, type MenuItem, type MenuPreview, type MenuRequest, type Problem } from "../lib/api";
-import { pickFontFile, pickMenuPicture, setChapterMarks, setChapterNames } from "../lib/actions";
+import { pickFontFile, pickImage, pickMenuPicture, setChapterMarks, setChapterNames, setChapterThumb, setMenuThumb } from "../lib/actions";
 import {
   canUndo,
   editDesign,
@@ -38,8 +38,10 @@ import {
   type Bg,
   type El,
   type Icon,
+  type Frame,
   type Look,
   type MenuDesign,
+  type ThumbSrc,
 } from "../lib/menuDesign";
 import type { View } from "../components/Sidebar";
 import { Status } from "../components/Status";
@@ -123,6 +125,20 @@ function listIn(d: MenuDesign, screenId: string | null): El[] {
 
 /** Ставить елемент (або рамку сітки) так, щоб його лівий верхній кут був у (x, y). */
 function placeIn(d: MenuDesign, screenId: string | null, id: string, x: number, y: number, w: number) {
+  if (id.startsWith("slot:") || id.startsWith("pslot:")) {
+    // Кадр глави чи відео: місце й ширина кадру відносно сітки (рамка кнопки ширша на 6 px з боків).
+    const picker = id.startsWith("pslot:");
+    const k = Number(id.slice(id.indexOf(":") + 1));
+    const pad = d.chapters.frame === "photo" ? 5 : 0;
+    const tw = Math.max(20, w - 12 - 2 * pad);
+    const g = d.chapters.grid;
+    const slots = [...((picker ? d.chapters.pickerSlots : d.chapters.slots) ?? [])];
+    while (slots.length <= k) slots.push(null);
+    slots[k] = { x: round(x + 6 + pad - g.x), y: round(y + 6 + pad - g.y), w: round(tw), h: round(tw * 0.75) };
+    if (picker) d.chapters.pickerSlots = slots;
+    else d.chapters.slots = slots;
+    return;
+  }
   if (id === "grid") {
     d.chapters.grid = { ...d.chapters.grid, x: round(x), y: round(y) };
     return;
@@ -149,6 +165,10 @@ function applyDrag(design: MenuDesign, screenId: string | null, d: Drag): MenuDe
   if (!b || !n) return out;
   if (id === "grid") {
     out.chapters.grid = { x: round(n.x), y: round(n.y), w: round(n.w), h: round(n.h) };
+    return out;
+  }
+  if (id.startsWith("slot:") || id.startsWith("pslot:")) {
+    placeIn(out, screenId, id, n.x, n.y, n.w);
     return out;
   }
   const el = listIn(out, screenId).find((q) => q.id === id);
@@ -183,7 +203,8 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
   const [gdrag, setGdrag] = useState<GuideDrag | null>(null);
   const [snapLines, setSnapLines] = useState<{ v: number[]; h: number[] }>(NO_GUIDES);
   const [alignTo, setAlignTo] = useState<"sel" | "frame">("sel");
-  const [tabDrag, setTabDrag] = useState<{ key: string; order: string[]; sx: number; moved: boolean } | null>(null);
+  const [tabDrag, setTabDrag] = useState<{ key: string; order: string[]; sx: number; moved: boolean; px: number; grab: number; w: number; label: string } | null>(null);
+  const [fileDrag, setFileDrag] = useState<{ video: Video; x: number; y: number } | null>(null);
   const cv = useRef<HTMLDivElement>(null);
   const tabEls = useRef(new Map<string, HTMLElement>());
   const dragged = useRef(false);
@@ -341,13 +362,20 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
   const savedOrder = (design.tabOrder ?? []).filter((k) => tabKeys.includes(k));
   const order = tabDrag?.moved ? tabDrag.order : [...savedOrder, ...tabKeys.filter((k) => !savedOrder.includes(k))];
 
-  const tabDown = (k: string) => (ev: PointerEvent<HTMLButtonElement>) => {
+  const tabDown = (k: string, label: string) => (ev: PointerEvent<HTMLButtonElement>) => {
     if (ev.button !== 0) return;
     ev.currentTarget.setPointerCapture(ev.pointerId);
-    setTabDrag({ key: k, order, sx: ev.clientX, moved: false });
+    const wrap = tabEls.current.get(k);
+    const left = wrap?.parentElement?.getBoundingClientRect().left ?? 0;
+    const px = ev.clientX - left;
+    const w = wrap?.offsetWidth ?? 120;
+    const grab = px - ((wrap?.offsetLeft ?? 0) + w / 2);
+    setTabDrag({ key: k, order, sx: ev.clientX, moved: false, px, grab, w, label });
   };
   const tabMove = (ev: PointerEvent<HTMLButtonElement>) => {
     if (!tabDrag) return;
+    const left = tabEls.current.get(tabDrag.key)?.parentElement?.getBoundingClientRect().left ?? 0;
+    const px = ev.clientX - left;
     if (!tabDrag.moved && Math.abs(ev.clientX - tabDrag.sx) < 6) return;
     // Нове місце — скільки інших вкладок лівіше від вказівника.
     const others = tabDrag.order.filter((k) => k !== tabDrag.key);
@@ -356,7 +384,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
       return r ? r.left + r.width / 2 < ev.clientX : false;
     }).length;
     const next = [...others.slice(0, at), tabDrag.key, ...others.slice(at)];
-    setTabDrag({ ...tabDrag, order: next, moved: true });
+    setTabDrag({ ...tabDrag, order: next, moved: true, px });
   };
   const tabUp = () => {
     if (!tabDrag) return;
@@ -534,6 +562,34 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
       }
       return d;
     });
+  };
+
+  /** Перетягування відео зі списку файлів на полотно: нова кнопка, яка грає це відео. */
+  const startFileDrag = (v: Video) => (ev: PointerEvent) => {
+    if (ev.button !== 0 || remote) return;
+    ev.preventDefault();
+    let cur = { video: v, x: ev.clientX, y: ev.clientY };
+    let moved = false;
+    const move = (p: globalThis.PointerEvent) => {
+      moved = moved || Math.abs(p.clientX - cur.x) + Math.abs(p.clientY - cur.y) > 4;
+      cur = { video: v, x: p.clientX, y: p.clientY };
+      if (moved) setFileDrag(cur);
+    };
+    const up = (p: globalThis.PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setFileDrag(null);
+      const r = cv.current?.getBoundingClientRect();
+      if (!moved || !r || p.clientX < r.left || p.clientX > r.right || p.clientY < r.top || p.clientY > r.bottom) return;
+      const f = toFrame(p);
+      const el = newEl("button", { text: videoLabel(v), x: round(f.x), y: round(f.y - 19), size: 22, align: "center", action: { type: "play", video: v.id } });
+      editEls((list) => {
+        list.push(el);
+      });
+      setSel(el.id);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   };
 
   /** Рівні проміжки між вибраними: крайні лишаються, решта стає між ними. */
@@ -763,7 +819,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                     aria-selected={x.on}
                     className={`etab ${x.on ? "on" : ""} ${i === 0 ? "first" : ""} ${x.del ? "del" : ""}`}
                     onClick={() => !dragged.current && x.onClick()}
-                    onPointerDown={i === 0 ? undefined : tabDown(x.key)}
+                    onPointerDown={i === 0 ? undefined : tabDown(x.key, x.label)}
                     onPointerMove={i === 0 ? undefined : tabMove}
                     onPointerUp={i === 0 ? undefined : tabUp}
                     onPointerCancel={i === 0 ? undefined : tabUp}
@@ -799,6 +855,12 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                   )}
                 </span>
               ))}
+              {tabDrag?.moved && (
+                // Напівпрозора копія вкладки йде за мишею, поки її перетягуєш.
+                <div className="etab-ghost" style={{ left: tabDrag.px - tabDrag.grab - tabDrag.w / 2, width: tabDrag.w }} aria-hidden="true">
+                  <span>{tabDrag.label}</span>
+                </div>
+              )}
               {design.screens.length <= MAX_SCREENS && (
                 <button className="etab add" onClick={addScreen}>
                   {e.addMenu}
@@ -1020,6 +1082,29 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
               </>
             )}
           </section>
+          {s.menuOn && !remote && videos.length > 0 && (
+            <section className="card files">
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <h2>{e.projectFiles}</h2>
+                <span className="muted">{e.filesHint}</span>
+              </div>
+              <div className="filelist">
+                {videos.map((v) => (
+                  <div key={v.id} className="file" onPointerDown={startFileDrag(v)} title={v.path}>
+                    <i className="fthumb" style={v.thumb ? { backgroundImage: `url(${v.thumb})` } : undefined} />
+                    <span className="fname">{videoLabel(v)}</span>
+                    <span className="mono muted">{fmtTime(v.duration)}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+          {fileDrag && (
+            <div className="file ghost" style={{ left: fileDrag.x + 12, top: fileDrag.y + 12 }} aria-hidden="true">
+              <i className="fthumb" style={fileDrag.video.thumb ? { backgroundImage: `url(${fileDrag.video.thumb})` } : undefined} />
+              <span className="fname">{videoLabel(fileDrag.video)}</span>
+            </div>
+          )}
         </div>
 
         <section className="card props">
@@ -1057,7 +1142,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
               onAlign={alignSel}
             />
           ) : tab === "picker" ? (
-            <PickerPanel design={design} app={app} onBg={editBg} />
+            <PickerPanel design={design} app={app} onBg={editBg} videos={videos.filter((_, i) => chapterVideos.some((c) => c.video === i))} />
           ) : (
             curChapter &&
             videos[curChapter.video] && <ChapterPanel design={design} video={videos[curChapter.video]} app={app} onBg={editBg} />
@@ -1615,7 +1700,7 @@ function ScreenPanel({
   );
 }
 
-function PickerPanel({ design, app, onBg }: { design: MenuDesign; app: boolean; onBg: OnBg }) {
+function PickerPanel({ design, app, onBg, videos }: { design: MenuDesign; app: boolean; onBg: OnBg; videos: Video[] }) {
   return (
     <>
       <h2>{e.tabPicker}</h2>
@@ -1627,16 +1712,126 @@ function PickerPanel({ design, app, onBg }: { design: MenuDesign; app: boolean; 
           onChange={(x) => editDesign((d) => ({ ...d, chapters: { ...d.chapters, pickerTitle: x.target.value } }))}
         />
       </Field>
+      <Field label={e.pickerButtons}>
+        <Seg<"t" | "p">
+          value={design.chapters.pickerPictures ? "p" : "t"}
+          options={["t", "p"]}
+          names={{ t: e.pickerText, p: e.pickerPics }}
+          onChange={(v) => editDesign((d) => ({ ...d, chapters: { ...d.chapters, pickerPictures: v === "p" } }))}
+        />
+      </Field>
+      {design.chapters.pickerPictures && (
+        <>
+          <FrameField design={design} picker />
+          <div className="field">
+            <span className="flabel">{e.videoPictures}</span>
+            {videos.map((v) => (
+              <div key={v.id} className="vthumb">
+                <span className="breakable">{videoLabel(v)}</span>
+                <ThumbSrcEditor
+                  src={v.menuThumb ?? null}
+                  defaultAt={Math.min(v.duration, v.duration * 0.1 + 2)}
+                  duration={v.duration}
+                  onChange={(x) => setMenuThumb(v.id, x ?? undefined)}
+                />
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       <BgField bg={design.chapters.bg} app={app} onBg={onBg} screen={null} />
       <span className="muted">{e.layoutShared}</span>
     </>
   );
 }
 
+/** Вид рамки кадрів (спільний для меню глав і меню вибору відео). */
+function FrameField({ design, picker = false }: { design: MenuDesign; picker?: boolean }) {
+  const slots = (picker ? design.chapters.pickerSlots : design.chapters.slots) ?? [];
+  const key = picker ? "pickerSlots" : "slots";
+  return (
+    <>
+      <Field label={e.frame}>
+        <Seg<Frame>
+          value={design.chapters.frame ?? "rounded"}
+          options={["rounded", "square", "oval", "photo"]}
+          names={e.frames}
+          onChange={(f) => editDesign((d) => ({ ...d, chapters: { ...d.chapters, frame: f } }))}
+        />
+      </Field>
+      {slots.some(Boolean) ? (
+        <button className="btn sm" style={{ alignSelf: "flex-start" }} onClick={() => editDesign((d) => ({ ...d, chapters: { ...d.chapters, [key]: [] } }))}>
+          {e.resetPlaces}
+        </button>
+      ) : (
+        <span className="muted">{e.placesHint}</span>
+      )}
+    </>
+  );
+}
+
+/** Звідки кадр: автоматично, свій момент із відео або своя картинка. */
+function ThumbSrcEditor({
+  src,
+  defaultAt,
+  duration,
+  onChange,
+}: {
+  src: ThumbSrc | null;
+  defaultAt: number;
+  duration: number;
+  onChange: (s: ThumbSrc | null) => void;
+}) {
+  const mode: "auto" | "at" | "pic" = src?.picture ? "pic" : src?.at !== undefined ? "at" : "auto";
+  const [bad, setBad] = useState(false);
+  return (
+    <div className="tsrc">
+      <Seg<"auto" | "at" | "pic">
+        value={mode}
+        options={["auto", "at", "pic"]}
+        names={{ auto: e.thumbAuto, at: e.thumbMoment, pic: e.thumbPicture }}
+        onChange={(m) => {
+          if (m === "auto") onChange(null);
+          if (m === "at") onChange({ at: src?.at ?? defaultAt });
+          if (m === "pic") void pickImage().then((p) => p && onChange({ picture: p }));
+        }}
+      />
+      {mode === "at" && (
+        <input
+          key={src?.at}
+          className={`inp mono time ${bad ? "bad" : ""}`}
+          defaultValue={fmtTime(src?.at ?? defaultAt)}
+          title={e.thumbAtHint}
+          aria-label={e.thumbAtHint}
+          onBlur={(x) => {
+            const v = parseTime(x.target.value);
+            if (v === null || v < 0 || v > duration) return setBad(true);
+            setBad(false);
+            onChange({ at: v });
+          }}
+          onKeyDown={(x) => x.key === "Enter" && (x.target as HTMLInputElement).blur()}
+        />
+      )}
+      {mode === "pic" && src?.picture && (
+        <span className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+          <span className="muted breakable" style={{ flex: 1 }} title={src.picture}>
+            {fileName(src.picture)}
+          </span>
+          <button className="btn sm" onClick={() => void pickImage().then((p) => p && onChange({ picture: p }))}>
+            {e.choosePicture}
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}
+
 function ChapterPanel({ design, video, app, onBg }: { design: MenuDesign; video: Video; app: boolean; onBg: OnBg }) {
   const marks = videoMarks(video);
   const names = video.chapterNames ?? [];
+  const thumbs = video.chapterThumbs ?? [];
   const [bad, setBad] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
   const custom = !!video.marks?.length;
   const setTime = (i: number, text: string) => {
     const v = parseTime(text);
@@ -1648,14 +1843,20 @@ function ChapterPanel({ design, video, app, onBg }: { design: MenuDesign; video:
     const m = [...marks];
     m[i] = v;
     // Назви йдуть за своїми главами, коли порядок змінюється.
-    const pairs = m.map((at, k) => ({ at, name: names[k] ?? "" })).sort((a, b) => a.at - b.at);
-    setChapterMarks(video.id, pairs.map((p) => p.at), pairs.map((p) => p.name));
+    const pairs = m.map((at, k) => ({ at, name: names[k] ?? "", th: thumbs[k] ?? null })).sort((a, b) => a.at - b.at);
+    setChapterMarks(
+      video.id,
+      pairs.map((p) => p.at),
+      pairs.map((p) => p.name),
+      pairs.map((p) => p.th),
+    );
   };
   const removeAt = (i: number) =>
     setChapterMarks(
       video.id,
       marks.filter((_, k) => k !== i),
       names.filter((_, k) => k !== i),
+      thumbs.filter((_, k) => k !== i),
     );
   const addOne = () => {
     // Нова глава — посередині найдовшого проміжку.
@@ -1664,8 +1865,13 @@ function ChapterPanel({ design, video, app, onBg }: { design: MenuDesign; video:
     let gap = 0;
     for (let k = 0; k < marks.length; k++) if (ends[k + 1] - ends[k] > gap) [gap, at] = [ends[k + 1] - ends[k], Math.floor(ends[k] + (ends[k + 1] - ends[k]) / 2)];
     if (gap < 4) return;
-    const pairs = [...marks.map((m, k) => ({ at: m, name: names[k] ?? "" })), { at, name: "" }].sort((a, b) => a.at - b.at);
-    setChapterMarks(video.id, pairs.map((p) => p.at), pairs.map((p) => p.name));
+    const pairs = [...marks.map((m, k) => ({ at: m, name: names[k] ?? "", th: thumbs[k] ?? null })), { at, name: "", th: null }].sort((a, b) => a.at - b.at);
+    setChapterMarks(
+      video.id,
+      pairs.map((p) => p.at),
+      pairs.map((p) => p.name),
+      pairs.map((p) => p.th),
+    );
   };
   const t4 = design.chapters;
   const setTpl = (fn: (c: MenuDesign["chapters"]) => void) =>
@@ -1711,9 +1917,33 @@ function ChapterPanel({ design, video, app, onBg }: { design: MenuDesign; video:
                   setChapterNames(video.id, n);
                 }}
               />
+              {t4.pictures && (
+                <button
+                  className={`btn sm x ${thumbs[i] ? "on" : ""}`}
+                  aria-label={e.thumbFor(i + 1)}
+                  title={e.thumbFor(i + 1)}
+                  aria-expanded={open === i}
+                  onClick={() => setOpen(open === i ? null : i)}
+                >
+                  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <rect x="1.5" y="2.5" width="11" height="9" rx="1.5" />
+                    <path d="M2.5 10l3-3 2.5 2.5 1.5-1.5 2 2" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              )}
               <button className="btn sm x" aria-label={e.removeChapter(i + 1)} disabled={i === 0} onClick={() => removeAt(i)}>
                 ✕
               </button>
+              {open === i && t4.pictures && (
+                <div className="chthumb">
+                  <ThumbSrcEditor
+                    src={thumbs[i] ?? null}
+                    defaultAt={m + 2 < video.duration - 2 ? m + 2 : m}
+                    duration={video.duration}
+                    onChange={(x) => setChapterThumb(video.id, i, x)}
+                  />
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -1738,6 +1968,7 @@ function ChapterPanel({ design, video, app, onBg }: { design: MenuDesign; video:
           onChange={(v) => setTpl((c) => void (c.pictures = v === "y"))}
         />
       </Field>
+      {t4.pictures && <FrameField design={design} />}
       <Field label={e.buttonText}>
         <Seg<"number" | "names">
           value={t4.labels}

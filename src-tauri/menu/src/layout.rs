@@ -44,13 +44,16 @@ pub enum ItemKind {
 }
 
 /// Кадр для кнопки глави.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Thumb {
     pub video: usize,
-    /// Звідки взяти кадр, секунди.
+    /// Звідки взяти кадр, секунди (уже готовий момент: свій або 2 с після початку глави).
     pub at: f64,
     pub rect: Rect,
+    pub frame: Frame,
+    /// Своя картинка замість кадру з відео.
+    pub picture: Option<String>,
 }
 
 /// Одна річ на сторінці.
@@ -132,9 +135,18 @@ impl Page {
         &self.items[self.buttons[b]]
     }
     /// Фото й кадри, які треба підготувати, щоб намалювати сторінку.
-    pub fn needs(&self) -> (Option<String>, Vec<(usize, f64)>) {
-        let thumbs = self.items.iter().filter_map(|i| i.thumb.map(|t| (t.video, t.at))).collect();
-        (self.bg.picture.clone(), thumbs)
+    /// Що треба підготувати, щоб намалювати сторінку: картинки (фон і свої картинки кадрів)
+    /// і кадри з відео (номер відео, момент).
+    pub fn needs(&self) -> (Vec<String>, Vec<(usize, f64)>) {
+        let mut pics: Vec<String> = self.bg.picture.iter().cloned().collect();
+        let mut thumbs = Vec::new();
+        for t in self.items.iter().filter_map(|i| i.thumb.as_ref()) {
+            match &t.picture {
+                Some(p) => pics.push(p.clone()),
+                None => thumbs.push((t.video, t.at)),
+            }
+        }
+        (pics, thumbs)
     }
 }
 
@@ -340,7 +352,29 @@ fn text_grid(rect: Rect, labels: &[String], targets: Vec<Target>) -> Vec<Item> {
 }
 
 /// Кнопки глав з кадрами.
-fn thumb_grid(rect: Rect, per: usize, video: usize, chapters: &[(usize, &Chapter)], labels: LabelMode) -> Vec<Item> {
+/// Момент для кадру за замовчуванням: 2 с після початку глави (якщо відео досить довге).
+pub fn thumb_time(at: f64, duration: f64) -> f64 {
+    if duration > at + 4.0 {
+        at + 2.0
+    } else {
+        at
+    }
+}
+
+/// Одна кнопка з кадром: що показати і куди веде.
+pub struct ThumbCell {
+    pub video: usize,
+    pub at: f64,
+    pub picture: Option<String>,
+    pub label: String,
+    /// Підпис праворуч (час глави).
+    pub right: Option<String>,
+    pub target: Target,
+}
+
+/// Кнопки з кадрами в сітці (або на своїх місцях із `slots`).
+fn thumb_grid(t: &ChapterTemplate, per: usize, cells_in: Vec<ThumbCell>, slots: &[Option<Rect>], id: &str) -> Vec<Item> {
+    let rect = t.grid;
     let (cols, rows) = match per {
         4 => (2usize, 2usize),
         6 => (3, 2),
@@ -349,9 +383,10 @@ fn thumb_grid(rect: Rect, per: usize, video: usize, chapters: &[(usize, &Chapter
     let gx_min = 20.0;
     let max_w = (rect.w - gx_min * (cols - 1) as f32) / cols as f32;
     // Підпис під кадром займає ~1.75 розміру шрифту; шрифт залежить від ширини кадру.
+    let label_size = |tw: f32| (tw / 144.0 * 16.0).clamp(11.0, 22.0);
     let mut tw = max_w;
     let mut th = tw * 0.75;
-    let mut ls = (tw / 144.0 * 16.0).clamp(11.0, 22.0);
+    let mut ls = label_size(tw);
     let gy_min = 12.0;
     let avail = (rect.h - gy_min * (rows - 1) as f32) / rows as f32;
     if th + ls * 1.75 > avail {
@@ -359,34 +394,37 @@ fn thumb_grid(rect: Rect, per: usize, video: usize, chapters: &[(usize, &Chapter
         for _ in 0..4 {
             th = (avail - ls * 1.75).max(20.0);
             tw = th / 0.75;
-            ls = (tw / 144.0 * 16.0).clamp(11.0, 22.0);
+            ls = label_size(tw);
         }
     }
     let cell_h = th + ls * 1.75;
     let f = face(FontId::Manrope);
-    cells(rect, chapters.len(), cols, rows, tw, cell_h)
+    let (dw, dh, dls) = (tw, th, ls);
+    cells(rect, cells_in.len(), cols, rows, tw, cell_h)
         .into_iter()
-        .zip(chapters)
-        .map(|((x, y), (ci, ch))| {
-            let time = hms_short(ch.at);
-            let tw_time = f.width(ls, 0.0, &time);
-            let name = match labels {
-                LabelMode::Names if !ch.name.trim().is_empty() => ch.name.trim().to_string(),
-                _ => format!("Chapter {}", ci + 1),
+        .zip(cells_in)
+        .enumerate()
+        .map(|(k, ((gx, gy), c))| {
+            // Своє місце кадру, якщо його пересунули чи змінили розмір у редакторі.
+            let (x, y, tw, th, ls) = match slots.get(k).copied().flatten() {
+                Some(r) if r.w >= 20.0 => (rect.x + r.x, rect.y + r.y, r.w, r.w * 0.75, label_size(r.w)),
+                _ => (gx, gy, dw, dh, dls),
             };
-            let name = f.fit(ls, 0.0, &name, tw - tw_time - 10.0);
+            let tw_right = c.right.as_deref().map(|r| f.width(ls, 0.0, r) + 10.0).unwrap_or(0.0);
+            let name = f.fit(ls, 0.0, &c.label, tw - tw_right);
             let baseline = y + th + ls * 1.45;
+            let pad = if t.frame == Frame::Photo { 5.0 } else { 0.0 };
             Item {
-                el: None,
+                el: Some(format!("{id}:{k}")),
                 role: None,
                 kind: ItemKind::Thumb,
-                x: x - 6.0,
-                y: y - 6.0,
-                w: tw + 12.0,
-                h: th + ls * 1.75 + 8.0,
+                x: x - 6.0 - pad,
+                y: y - 6.0 - pad,
+                w: tw + 12.0 + 2.0 * pad,
+                h: th + ls * 1.75 + 8.0 + 2.0 * pad,
                 label: name,
                 button: None,
-                target: Some(Target::Chapter { video, chapter: *ci }),
+                target: Some(c.target),
                 font: FontId::Manrope,
                 font_file: None,
                 missing_font: false,
@@ -394,10 +432,13 @@ fn thumb_grid(rect: Rect, per: usize, video: usize, chapters: &[(usize, &Chapter
                 spacing: 0.0,
                 color: [255, 255, 255],
                 text_x: x,
-                baseline,
+                baseline: baseline + pad,
                 icon: Icon::None,
-                right: Some((time, x + tw - tw_time)),
-                thumb: Some(Thumb { video, at: ch.at, rect: Rect { x, y, w: tw, h: th } }),
+                right: c.right.map(|r| {
+                    let w = f.width(ls, 0.0, &r);
+                    (r, x + tw - w)
+                }),
+                thumb: Some(Thumb { video: c.video, at: c.at, rect: Rect { x, y, w: tw, h: th }, frame: t.frame, picture: c.picture }),
             }
         })
         .collect()
@@ -493,9 +534,27 @@ pub fn expand(doc: &Doc) -> Result<Vec<Page>, String> {
     if let Some(_p) = ix.picker {
         let mut vids: Vec<usize> = ix.chapters.keys().copied().collect();
         vids.sort_unstable();
-        let labels: Vec<String> = vids.iter().map(|v| doc.videos[*v].label.clone()).collect();
-        let targets = vids.iter().map(|v| Target::Page { page: ix.chapters[v].0 }).collect();
-        let mut items = text_grid(t.grid, &labels, targets);
+        let mut items = if t.picker_pictures {
+            let cells = vids
+                .iter()
+                .map(|&v| {
+                    let vr = &doc.videos[v];
+                    ThumbCell {
+                        video: v,
+                        at: vr.thumb_at.unwrap_or_else(|| thumb_time(vr.duration * 0.1, vr.duration)),
+                        picture: vr.picture.clone().filter(|p| !p.is_empty()),
+                        label: vr.label.clone(),
+                        right: None,
+                        target: Target::Page { page: ix.chapters[&v].0 },
+                    }
+                })
+                .collect();
+            thumb_grid(t, vids.len().clamp(4, 9), cells, &t.picker_slots, "pslot")
+        } else {
+            let labels: Vec<String> = vids.iter().map(|v| doc.videos[*v].label.clone()).collect();
+            let targets = vids.iter().map(|v| Target::Page { page: ix.chapters[v].0 }).collect();
+            text_grid(t.grid, &labels, targets)
+        };
         items.push(grid_item(t.grid));
         items.extend(template(&t.picker_title, "CHOOSE A VIDEO", None, None));
         pages.push(finish("picker".into(), t.picker_title.clone(), PageKind::Picker, t.bg.clone(), items));
@@ -509,12 +568,28 @@ pub fn expand(doc: &Doc) -> Result<Vec<Page>, String> {
         for p in 0..count {
             let slice: Vec<(usize, &Chapter)> = video.chapters.iter().enumerate().skip(p * per).take(per).collect();
             let mut items = if t.pictures {
-                thumb_grid(t.grid, per, v, &slice, t.labels)
+                let cells = slice
+                    .iter()
+                    .map(|(i, c)| {
+                        let named = t.labels == LabelMode::Names && !c.name.trim().is_empty();
+                        ThumbCell {
+                            video: v,
+                            at: c.thumb_at.unwrap_or_else(|| thumb_time(c.at, video.duration)),
+                            picture: c.picture.clone().filter(|p| !p.is_empty()),
+                            label: if named { c.name.trim().to_string() } else { format!("Chapter {}", i + 1) },
+                            // Із назвами — лише назва, без часу; інакше номер і час.
+                            right: (t.labels == LabelMode::Number).then(|| hms_short(c.at)),
+                            target: Target::Chapter { video: v, chapter: *i },
+                        }
+                    })
+                    .collect();
+                thumb_grid(t, per, cells, &t.slots, "slot")
             } else {
                 let labels: Vec<String> = slice
                     .iter()
                     .map(|(i, c)| match t.labels {
-                        LabelMode::Names if !c.name.trim().is_empty() => format!("{} · {}", c.name.trim(), hms_short(c.at)),
+                        LabelMode::Names if !c.name.trim().is_empty() => c.name.trim().to_string(),
+                        LabelMode::Names => format!("Chapter {}", i + 1),
                         _ => format!("Chapter {} · {}", i + 1, hms_short(c.at)),
                     })
                     .collect();

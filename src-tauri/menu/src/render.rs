@@ -5,7 +5,7 @@
 
 use crate::fonts::face;
 use crate::layout::{Item, ItemKind, Page, H, W};
-use crate::model::{Icon, Look, Preset};
+use crate::model::{Frame, Icon, Look, Preset};
 use std::collections::HashMap;
 use tiny_skia::{
     Color, FillRule, GradientStop, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point, RadialGradient,
@@ -86,6 +86,23 @@ fn radial(cx: f32, cy: f32, r: f32, stops: &[(f32, Color)]) -> Shader<'static> {
 
 fn circle(cx: f32, cy: f32, r: f32) -> Path {
     PathBuilder::from_circle(cx, cy, r).expect("коло")
+}
+
+/// Обрис кадру за видом рамки; `grow` — на скільки ширший (для рамки підсвітки).
+fn frame_path(frame: Frame, x: f32, y: f32, w: f32, h: f32, grow: f32) -> Path {
+    let (x, y, w, h) = (x - grow, y - grow, w + 2.0 * grow, h + 2.0 * grow);
+    match frame {
+        Frame::Rounded => rounded(x, y, w, h, 6.0 + grow),
+        Frame::Square => rounded(x, y, w, h, if grow > 0.0 { 2.0 } else { 0.0 }),
+        Frame::Photo => rounded(x, y, w, h, 2.0 + grow * 0.4),
+        Frame::Oval => {
+            let mut pb = PathBuilder::new();
+            if let Some(r) = Rect::from_xywh(x, y, w.max(1.0), h.max(1.0)) {
+                pb.push_oval(r);
+            }
+            pb.finish().unwrap_or_else(|| rounded(x, y, w, h, h / 2.0))
+        }
+    }
 }
 
 pub(crate) fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Path {
@@ -248,10 +265,18 @@ pub fn render_background(page: &Page, assets: &Assets, height: u32) -> Pixmap {
                 pm.fill_path(&rounded(it.x, it.y, it.w, it.h, it.h / 2.0), &solid(color(it.color, 1.0)), FillRule::Winding, t, None);
             }
             ItemKind::Thumb => {
-                if let Some(th) = it.thumb {
+                if let Some(th) = &it.thumb {
                     let r = th.rect;
-                    let frame = rounded(r.x, r.y, r.w, r.h, 6.0);
-                    match assets.thumbs.get(&thumb_key(th.video, th.at)) {
+                    if th.frame == Frame::Photo {
+                        // Біла облямівка, як у фотокартки.
+                        pm.fill_path(&rounded(r.x - 5.0, r.y - 5.0, r.w + 10.0, r.h + 10.0, 3.0), &solid(color(WHITE, 1.0)), FillRule::Winding, t, None);
+                    }
+                    let frame = frame_path(th.frame, r.x, r.y, r.w, r.h, 0.0);
+                    let img = match &th.picture {
+                        Some(p) => assets.pictures.get(p),
+                        None => assets.thumbs.get(&thumb_key(th.video, th.at)),
+                    };
+                    match img {
                         Some(img) => {
                             let mut mask = Mask::new(W as u32, height).expect("маска");
                             mask.fill_path(&frame, FillRule::Winding, true, t);
@@ -288,10 +313,11 @@ pub fn render_subpicture(page: &Page, look: Look, fill: [u8; 3], height: u32, on
         let it = &page.items[i];
         match (it.kind, look) {
             (ItemKind::Thumb, _) => {
-                if let Some(th) = it.thumb {
+                if let Some(th) = &it.thumb {
                     let r = th.rect;
                     let st = Stroke { width: 4.0, ..Stroke::default() };
-                    ring.stroke_path(&rounded(r.x - 5.0, r.y - 5.0, r.w + 10.0, r.h + 10.0, 10.0), &white, &st, t, None);
+                    let grow = if th.frame == Frame::Photo { 10.0 } else { 5.0 };
+                    ring.stroke_path(&frame_path(th.frame, r.x, r.y, r.w, r.h, grow), &white, &st, t, None);
                 }
                 draw_label(&mut text, it, &white, t, 0.9);
             }

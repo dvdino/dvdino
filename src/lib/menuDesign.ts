@@ -47,6 +47,7 @@ export type El = {
 export type Bg = { preset: MenuPreset; picture: string | null; dim: number; color?: string | null };
 export type Screen = { id: string; name: string; bg: Bg; elements: El[] };
 export type GridRect = { x: number; y: number; w: number; h: number };
+export type Frame = "rounded" | "square" | "oval" | "photo";
 export type ChapterTpl = {
   bg: Bg;
   elements: El[];
@@ -55,6 +56,13 @@ export type ChapterTpl = {
   pictures: boolean;
   labels: LabelMode;
   pickerTitle: string;
+  /** Свої місця кадрів (за номером на сторінці), відносно лівого верхнього кута сітки. */
+  slots?: (GridRect | null)[];
+  frame?: Frame;
+  /** Меню вибору відео кадрами, а не рядками тексту. */
+  pickerPictures?: boolean;
+  /** Свої місця кадрів у меню вибору відео. */
+  pickerSlots?: (GridRect | null)[];
 };
 
 export type MenuDesign = {
@@ -83,7 +91,14 @@ export type Doc = {
   screens: { id: string; name: string; bg: Bg; elements: RustEl[] }[];
   chapters: Omit<ChapterTpl, "elements"> & { elements: RustEl[] };
   chapterMenus: boolean;
-  videos: { label: string; path: string; duration: number; chapters: { at: number; name: string }[] }[];
+  videos: {
+    label: string;
+    path: string;
+    duration: number;
+    chapters: { at: number; name: string; thumbAt: number | null; picture: string | null }[];
+    thumbAt: number | null;
+    picture: string | null;
+  }[];
   look: Look;
   highlight: string;
   after: AfterVideo;
@@ -153,7 +168,18 @@ export function cleanMarks(marks: number[], sec: number) {
   return out;
 }
 
-export type VideoLike = { id: string; path: string; duration: number; chapters: number; marks?: number[]; chapterNames?: string[] };
+/** Свій кадр: момент із відео (секунди) або своя картинка (шлях). */
+export type ThumbSrc = { at?: number; picture?: string };
+export type VideoLike = {
+  id: string;
+  path: string;
+  duration: number;
+  chapters: number;
+  marks?: number[];
+  chapterNames?: string[];
+  chapterThumbs?: (ThumbSrc | null)[];
+  menuThumb?: ThumbSrc;
+};
 
 export function videoMarks(v: VideoLike) {
   return v.marks?.length ? cleanMarks(v.marks, v.duration) : autoMarks(v.duration, v.chapters);
@@ -270,7 +296,14 @@ export function toDoc(d: MenuDesign, videos: (VideoLike & { label: string })[], 
       label: v.label,
       path: v.path,
       duration: v.duration,
-      chapters: videoMarks(v).map((at, i) => ({ at, name: v.chapterNames?.[i] ?? "" })),
+      chapters: videoMarks(v).map((at, i) => ({
+        at,
+        name: v.chapterNames?.[i] ?? "",
+        thumbAt: v.chapterThumbs?.[i]?.at ?? null,
+        picture: v.chapterThumbs?.[i]?.picture ?? null,
+      })),
+      thumbAt: v.menuThumb?.at ?? null,
+      picture: v.menuThumb?.picture ?? null,
     })),
     look: d.look,
     highlight: d.highlight,
