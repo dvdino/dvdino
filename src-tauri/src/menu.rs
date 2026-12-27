@@ -174,9 +174,9 @@ pub fn load_assets(dir: Option<&Path>, doc: &Doc, pages: &[&Page]) -> Result<Ass
     for p in pages {
         let (pic, thumbs) = p.needs();
         if let Some(pic) = pic {
-            if !a.pictures.contains_key(&pic) {
-                let pm = load_picture(dir, &pic)?;
-                a.pictures.insert(pic, pm);
+            if let std::collections::hash_map::Entry::Vacant(e) = a.pictures.entry(pic) {
+                let pm = load_picture(dir, e.key())?;
+                e.insert(pm);
             }
         }
         for t in thumbs {
