@@ -700,7 +700,13 @@ mod tests {
                 label: v.name.clone(),
                 path: v.path.clone(),
                 duration: v.duration,
-                chapters: v.marks().into_iter().map(|at| dvdino_menu::Chapter { at, name: String::new() }).collect(),
+                chapters: v
+                    .marks()
+                    .into_iter()
+                    .map(|at| dvdino_menu::Chapter { at, name: String::new(), thumb_at: None, picture: None })
+                    .collect(),
+                thumb_at: None,
+                picture: None,
             })
             .collect();
         // Кнопки на кожне відео з прикладу: лишаємо стільки, скільки відео.
