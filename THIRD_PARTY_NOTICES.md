@@ -11,6 +11,9 @@ are listed in `tools/BUILD-INFO.txt`.
 | MSYS2 runtime and libraries | MSYS2 / Cygwin projects and others | various open-source licenses | https://www.msys2.org |
 
 Fonts bundled in the interface: Manrope and JetBrains Mono — SIL Open Font License 1.1.
+The disc menu is drawn with Manrope Bold and ExtraBold built into the program
+(`src-tauri/menu/fonts`, SIL Open Font License 1.1, license text next to the fonts), using the Rust
+libraries tiny-skia (BSD-3-Clause) and ab_glyph (Apache-2.0).
 
 The patents on MPEG-2 video (last US patent expired 13 Feb 2018) and AC-3 audio (20 Mar 2017)
 have expired.

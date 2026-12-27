@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Sidebar, type View } from "./components/Sidebar";
-import { Placeholder } from "./pages/Placeholder";
+import { MenuPage } from "./pages/MenuPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { BurnPage } from "./pages/BurnPage";
@@ -16,7 +16,6 @@ export function App() {
     () => ((import.meta.env.DEV && new URLSearchParams(location.search).get("view")) as View) || "project",
   );
   const [dragOver, setDragOver] = useState(false);
-  const p = t.pages;
 
   const name = useStore((s) => s.name);
   const disc = useStore((s) => s.disc);
@@ -68,7 +67,7 @@ export function App() {
       />
       <main className="main">
         {view === "project" && <ProjectPage onGo={setView} dragOver={dragOver} />}
-        {view === "editor" && <Placeholder {...p.editor} stage={3} />}
+        {view === "editor" && <MenuPage onGo={setView} />}
         {view === "burn" && <BurnPage onGo={setView} />}
         {view === "settings" && <SettingsPage />}
       </main>

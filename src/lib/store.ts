@@ -1,7 +1,8 @@
 // Стан проєкту й збірки. Один простий сховок на всю програму: сторінки читають його через
 // useStore і змінюють через update. Проєкт зберігається між запусками (localStorage).
 import { useSyncExternalStore } from "react";
-import type { DiscType, Done, Drive, Mode, Plan, Progress, Quality, Standard, VideoInfo } from "./api";
+import type { AfterVideo, DiscType, Done, Drive, MenuPreset, MenuSpec, Mode, Plan, Progress, Quality, Standard, VideoInfo } from "./api";
+import { t } from "../i18n";
 
 export type Video = {
   id: string;
@@ -12,6 +13,8 @@ export type Video = {
   defaultChapters: number;
   hasAudio: boolean;
   thumb: string | null;
+  /** Підпис кнопки в меню, якщо його змінили (інакше — імʼя файлу без розширення). */
+  label?: string;
   /** Поки файл читається. */
   loading?: boolean;
   error?: string;
@@ -31,6 +34,16 @@ export type State = {
   isoPath: string;
   folderPath: string;
   driveId: string | null;
+  // Меню диска (етап 3).
+  menuOn: boolean;
+  /** null — така сама, як назва проєкту. */
+  menuTitle: string | null;
+  menuPlayAll: boolean;
+  menuPerVideo: boolean;
+  menuPreset: MenuPreset;
+  menuPicture: string | null;
+  menuHighlight: string;
+  menuAfter: AfterVideo;
   // Нижче — не зберігається.
   plan: Plan | null;
   drives: Drive[] | null;
@@ -42,7 +55,10 @@ export type State = {
 };
 
 const KEY = "dvdino.project.v1";
-const SAVED: (keyof State)[] = ["name", "videos", "disc", "standard", "quality", "mode", "verify", "alsoIso", "isoPath", "folderPath", "driveId"];
+const SAVED: (keyof State)[] = [
+  "name", "videos", "disc", "standard", "quality", "mode", "verify", "alsoIso", "isoPath", "folderPath", "driveId",
+  "menuOn", "menuTitle", "menuPlayAll", "menuPerVideo", "menuPreset", "menuPicture", "menuHighlight", "menuAfter",
+];
 
 function initial(): State {
   const base: State = {
@@ -57,6 +73,14 @@ function initial(): State {
     isoPath: "",
     folderPath: "",
     driveId: null,
+    menuOn: true,
+    menuTitle: null,
+    menuPlayAll: true,
+    menuPerVideo: true,
+    menuPreset: "night",
+    menuPicture: null,
+    menuHighlight: "#AEFF00",
+    menuAfter: "menu",
     plan: null,
     drives: null,
     drivesBusy: false,
@@ -138,6 +162,32 @@ export function fromInfo(info: VideoInfo, defaultChapters: number, id = uid()): 
 
 /** Відео, які вже прочитано без помилок. */
 export const readyVideos = (s: State) => s.videos.filter((v) => !v.loading && !v.error);
+
+// ── Меню ────────────────────────────────────────────────
+/** Скільки кнопок уміщує просте меню (як MAX_BUTTONS у src-tauri/menu). */
+export const MAX_MENU_BUTTONS = 18;
+export const HIGHLIGHTS = ["#AEFF00", "#FFFFFF", "#3DD9FF", "#FFC83D"];
+export const PRESETS: MenuPreset[] = ["night", "graphite", "ocean", "forest", "plum"];
+
+export const stripExt = (n: string) => n.replace(/\.[^./\\]+$/, "");
+export const videoLabel = (v: Video) => v.label ?? stripExt(v.name);
+export const menuTitle = (s: State) => s.menuTitle ?? (s.name.trim() || t.untitled);
+export const menuButtonCount = (s: State) => (s.menuPlayAll ? 1 : 0) + (s.menuPerVideo ? readyVideos(s).length : 0);
+
+/** Меню для збірки і перегляду; null — диск без меню. */
+export function menuSpec(s: State): MenuSpec | null {
+  if (!s.menuOn) return null;
+  return {
+    title: menuTitle(s),
+    playAll: s.menuPlayAll,
+    playAllLabel: t.pages.editor.playAll,
+    items: s.menuPerVideo ? readyVideos(s).map((v) => videoLabel(v).trim() || stripExt(v.name)) : [],
+    preset: s.menuPreset,
+    highlight: s.menuHighlight,
+    picture: s.menuPicture,
+    after: s.menuAfter,
+  };
+}
 
 // ── Формати ─────────────────────────────────────────────
 export const fmtDur = (sec: number) => {

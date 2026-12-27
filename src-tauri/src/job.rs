@@ -2,6 +2,7 @@
 //! Працює у фоновому потоці й повідомляє про хід роботи через `Reporter`.
 
 use crate::dvd::{self, AuthorTitle, DiscType, Quality, Standard};
+use crate::menu::{self, MenuRequest};
 use crate::tools;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
@@ -42,12 +43,16 @@ pub struct BuildRequest {
     pub disc: DiscType,
     pub quality: Quality,
     pub output: Output,
+    /// Меню диска; якщо немає — відео грають одне за одним, як на етапі 2.
+    #[serde(default)]
+    pub menu: Option<MenuRequest>,
 }
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Step {
     Encode,
+    Menu,
     Author,
     Iso,
     Burn,
@@ -64,6 +69,7 @@ impl Step {
                     85.0
                 }
             }
+            Step::Menu => 2.0,
             Step::Author => 5.0,
             Step::Iso => 10.0,
             Step::Burn => 25.0,
@@ -169,12 +175,19 @@ impl Drop for WorkDir {
     }
 }
 
-fn steps_for(o: &Output) -> Vec<Step> {
+fn steps_for(o: &Output, with_menu: bool) -> Vec<Step> {
+    let mut v = vec![Step::Encode];
+    if with_menu {
+        v.push(Step::Menu);
+    }
+    v.push(Step::Author);
     match o {
-        Output::Folder { .. } => vec![Step::Encode, Step::Author],
-        Output::Iso { .. } => vec![Step::Encode, Step::Author, Step::Iso],
+        Output::Folder { .. } => v,
+        Output::Iso { .. } => {
+            v.push(Step::Iso);
+            v
+        }
         Output::Disc { verify, also_iso, .. } => {
-            let mut v = vec![Step::Encode, Step::Author];
             if also_iso.is_some() {
                 v.push(Step::Iso);
             }
@@ -271,7 +284,75 @@ fn encode(ctx: &Ctx, work: &Path, req: &BuildRequest, kbps: u32) -> Result<Vec<S
     Ok(files)
 }
 
-fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String]) -> Result<PathBuf, String> {
+/// Робить меню: фон і підсвітку (PNG), нерухомий кадр MPEG-2 (FFmpeg) і кнопки (spumux).
+/// Повертає імʼя готового файлу меню в робочій папці.
+fn build_menu(ctx: &Ctx, work: &Path, req: &BuildRequest, m: &MenuRequest) -> Result<String, String> {
+    let ffmpeg = tools::resolve(ctx.dir.as_deref(), "ffmpeg").ok_or("FFmpeg not found")?;
+    let spumux = tools::resolve(ctx.dir.as_deref(), "spumux").ok_or("spumux not found")?;
+    ctx.log("— Building the disc menu");
+    ctx.progress(Step::Menu, 0.0, 0, "");
+    let h = req.standard.height();
+    let lay = dvdino_menu::layout(&m.menu)?;
+    let pic = match &m.picture {
+        Some(p) => Some(menu::load_picture(ctx.dir.as_deref(), p)?),
+        None => None,
+    };
+    let save = |pm: tiny_skia::Pixmap, name: &str| pm.save_png(work.join(name)).map_err(|e| format!("Couldn't save {name}: {e}"));
+    save(dvdino_menu::render_background(&m.menu, &lay, pic.as_ref(), h), "menu_bg.png")?;
+    save(dvdino_menu::render_subpicture(&lay, m.menu.highlight_rgb(), h, None), "menu_hl.png")?;
+    save(dvdino_menu::render_subpicture(&lay, m.menu.select_rgb(), h, None), "menu_sel.png")?;
+    std::fs::write(work.join("menu.xml"), dvdino_menu::spumux_xml(&lay, h, "menu_hl.png", "menu_sel.png"))
+        .map_err(|e| format!("Couldn't write menu.xml: {e}"))?;
+    ctx.progress(Step::Menu, 30.0, 0, "");
+
+    let mut cmd = tools::command(&ffmpeg);
+    cmd.current_dir(work).args(dvd::menu_ffmpeg_args("menu_bg.png", "menu.mpg", req.standard));
+    run_lines(ctx, cmd, |_| {}).map_err(|e| format!("Couldn't make the menu video ({e})"))?;
+    ctx.progress(Step::Menu, 70.0, 0, "");
+
+    // spumux читає MPEG зі stdin і пише результат у stdout.
+    let input = std::fs::File::open(work.join("menu.mpg")).map_err(|e| e.to_string())?;
+    let output = std::fs::File::create(work.join("menu_spu.mpg")).map_err(|e| e.to_string())?;
+    let mut cmd = tools::command(&spumux);
+    cmd.current_dir(work).args(["-m", "dvd", "-s", "0", "menu.xml"]);
+    cmd.env("VIDEO_FORMAT", if req.standard == Standard::Pal { "PAL" } else { "NTSC" });
+    run_redirect(ctx, cmd, input, output).map_err(|e| format!("spumux couldn't add the menu buttons ({e})"))?;
+    let len = std::fs::metadata(work.join("menu_spu.mpg")).map(|m| m.len()).unwrap_or(0);
+    if len < 10_000 {
+        return Err("spumux finished, but the menu file is empty".into());
+    }
+    ctx.progress(Step::Menu, 100.0, 0, "");
+    Ok("menu_spu.mpg".into())
+}
+
+/// Як `run_lines`, але stdin і stdout програми — файли; у журнал іде лише stderr.
+fn run_redirect(ctx: &Ctx, mut cmd: std::process::Command, input: std::fs::File, output: std::fs::File) -> Result<(), String> {
+    let mut child = cmd
+        .stdin(Stdio::from(input))
+        .stdout(Stdio::from(output))
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Couldn't start the program: {e}"))?;
+    let mut last = String::new();
+    if let Some(err) = child.stderr.take() {
+        for line in BufReader::new(err).lines().map_while(Result::ok) {
+            let line = line.trim_end().to_string();
+            if !line.is_empty() {
+                ctx.log(line.clone());
+                last = line;
+            }
+        }
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    ctx.check()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("exit code {:?}: {last}", status.code()))
+    }
+}
+
+fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String], menu_vob: Option<&str>) -> Result<PathBuf, String> {
     let dvdauthor = tools::resolve(ctx.dir.as_deref(), "dvdauthor").ok_or("dvdauthor not found")?;
     ctx.log("— Building the DVD structure (VIDEO_TS)");
     ctx.progress(Step::Author, 0.0, 0, "");
@@ -282,8 +363,15 @@ fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String]) -> Resul
         .map(|(v, f)| AuthorTitle { file: f.clone(), marks: dvd::chapter_marks(v.duration, v.chapters) })
         .collect();
     // Лише відносні імена латиницею: dvdauthor на Windows не любить кирилицю в шляхах.
-    std::fs::write(work.join("dvd.xml"), dvd::dvdauthor_xml("dvd", req.standard, &titles))
-        .map_err(|e| format!("Couldn't write dvd.xml: {e}"))?;
+    let xml = match (menu_vob, &req.menu) {
+        (Some(vob), Some(m)) => {
+            let refs: Vec<dvdino_menu::TitleRef> =
+                titles.iter().map(|t| dvdino_menu::TitleRef { file: t.file.clone(), chapters: dvd::chapters_csv(&t.marks) }).collect();
+            dvdino_menu::dvdauthor_xml("dvd", req.standard.dvdauthor_format(), vob, &refs, &m.menu, m.after)
+        }
+        _ => dvd::dvdauthor_xml("dvd", req.standard, &titles),
+    };
+    std::fs::write(work.join("dvd.xml"), xml).map_err(|e| format!("Couldn't write dvd.xml: {e}"))?;
     let mut cmd = tools::command(&dvdauthor);
     cmd.current_dir(work).args(["-x", "dvd.xml"]);
     cmd.env("VIDEO_FORMAT", if req.standard == Standard::Pal { "PAL" } else { "NTSC" });
@@ -293,7 +381,7 @@ fn author(ctx: &Ctx, work: &Path, req: &BuildRequest, files: &[String]) -> Resul
         return Err("dvdauthor finished, but VIDEO_TS wasn't created".into());
     }
     // Проміжні файли більше не потрібні — звільняємо місце.
-    for f in files {
+    for f in files.iter().map(String::as_str).chain(menu_vob) {
         let _ = std::fs::remove_file(work.join(f));
     }
     ctx.progress(Step::Author, 100.0, 0, "");
@@ -388,6 +476,17 @@ pub fn validate(req: &BuildRequest) -> Result<dvd::Plan, String> {
             return Err(format!("File not found: {}", v.path));
         }
     }
+    if let Some(m) = &req.menu {
+        dvdino_menu::layout(&m.menu)?;
+        if !m.menu.items.is_empty() && m.menu.items.len() != req.videos.len() {
+            return Err("The menu buttons don't match the videos. Open the Menu editor and check them".into());
+        }
+        if let Some(p) = &m.picture {
+            if !Path::new(p).is_file() {
+                return Err(format!("The menu picture wasn't found: {p}"));
+            }
+        }
+    }
     let durations: Vec<f64> = req.videos.iter().map(|v| v.duration).collect();
     let plan = dvd::plan(&durations, req.disc, req.quality);
     if !plan.fits {
@@ -416,7 +515,7 @@ pub fn run(dir: Option<PathBuf>, req: BuildRequest, cancel: Arc<AtomicBool>, rep
         dir,
         cancel,
         report,
-        steps: steps_for(&req.output),
+        steps: steps_for(&req.output, req.menu.is_some()),
         disc,
         started: Instant::now(),
         items: req.videos.len(),
@@ -480,7 +579,12 @@ fn run_inner(ctx: &Ctx, req: &BuildRequest) -> Result<Option<String>, String> {
             if req.disc == DiscType::Dvd5 { "DVD-5" } else { "DVD-9" }
         ));
     }
-    let dvd_dir = author(ctx, &work.0, req, &files)?;
+    let menu_vob = match &req.menu {
+        Some(m) => Some(build_menu(ctx, &work.0, req, m)?),
+        None => None,
+    };
+    ctx.check()?;
+    let dvd_dir = author(ctx, &work.0, req, &files, menu_vob.as_deref())?;
     ctx.check()?;
 
     match &req.output {
@@ -516,9 +620,10 @@ mod tests {
 
     #[test]
     fn steps_depend_on_output() {
-        assert_eq!(steps_for(&Output::Folder { path: "x".into() }), vec![Step::Encode, Step::Author]);
+        assert_eq!(steps_for(&Output::Folder { path: "x".into() }, false), vec![Step::Encode, Step::Author]);
+        assert_eq!(steps_for(&Output::Iso { path: "x".into() }, true), vec![Step::Encode, Step::Menu, Step::Author, Step::Iso]);
         assert_eq!(
-            steps_for(&Output::Disc { drive_id: "d".into(), verify: true, also_iso: Some("a.iso".into()) }),
+            steps_for(&Output::Disc { drive_id: "d".into(), verify: true, also_iso: Some("a.iso".into()) }, false),
             vec![Step::Encode, Step::Author, Step::Iso, Step::Burn, Step::Verify]
         );
     }
@@ -530,6 +635,15 @@ mod tests {
           "output":{"kind":"disc","driveId":"X","verify":true,"alsoIso":null}}"#;
         let r: BuildRequest = serde_json::from_str(j).unwrap();
         assert!(matches!(r.output, Output::Disc { verify: true, .. }));
+        assert!(r.menu.is_none());
+        let j3 = r##"{"name":"x","standard":"PAL","disc":"DVD-5","quality":"auto","videos":[],
+          "output":{"kind":"folder","path":"o"},
+          "menu":{"title":"Літо","playAll":true,"playAllLabel":"Play all","items":["A","B"],"preset":"night",
+                  "highlight":"#AEFF00","picture":null,"after":"next"}}"##;
+        let r3: BuildRequest = serde_json::from_str(j3).unwrap();
+        let m = r3.menu.unwrap();
+        assert_eq!(m.after, dvdino_menu::After::Next);
+        assert_eq!(m.menu.items.len(), 2);
         let j2 = r#"{"name":"x","standard":"NTSC","disc":"DVD-9","quality":"best","videos":[],"output":{"kind":"iso","path":"o.iso"}}"#;
         let r2: BuildRequest = serde_json::from_str(j2).unwrap();
         assert!(matches!(r2.output, Output::Iso { .. }));
@@ -586,6 +700,7 @@ mod tests {
             disc: DiscType::Dvd5,
             quality: Quality::Auto,
             output: Output::Folder { path: out_dir.to_string_lossy().into() },
+            menu: None,
         };
         let done = run(None, req.clone(), Arc::new(AtomicBool::new(false)), report.clone());
         assert!(done.ok, "{:?}\n{}", done.error, logs.lock().unwrap().join("\n"));
@@ -600,6 +715,34 @@ mod tests {
             let d2 = run(None, r2, Arc::new(AtomicBool::new(false)), report.clone());
             assert!(d2.ok, "{:?}", d2.error);
             assert!(std::fs::metadata(&iso).unwrap().len() > 100_000);
+        }
+
+        // Диск із меню (PAL і NTSC): spumux додає кнопки, dvdauthor робить меню VTS_01_0.
+        if have("spumux") {
+            for std in [Standard::Pal, Standard::Ntsc] {
+                let mut rm = req.clone();
+                let dir = tmp.join(format!("menu-{std:?}"));
+                rm.standard = std;
+                rm.output = Output::Folder { path: dir.to_string_lossy().into() };
+                rm.menu = Some(MenuRequest {
+                    menu: dvdino_menu::Menu {
+                        title: "Літо 2025".into(),
+                        play_all: true,
+                        play_all_label: "Play all".into(),
+                        items: vec!["Широке відео".into(), "Vertical".into()],
+                        preset: dvdino_menu::Preset::Night,
+                        highlight: "#AEFF00".into(),
+                    },
+                    picture: None,
+                    after: dvdino_menu::After::Menu,
+                });
+                let dm = run(None, rm, Arc::new(AtomicBool::new(false)), report.clone());
+                assert!(dm.ok, "{:?}\n{}", dm.error, logs.lock().unwrap().join("\n"));
+                assert!(dir.join("VIDEO_TS/VTS_01_0.VOB").is_file(), "menu VOB is missing");
+                assert!(dir.join("VIDEO_TS/VTS_01_0.IFO").is_file());
+            }
+        } else {
+            eprintln!("пропуск меню: немає spumux");
         }
 
         // Скасування до початку: нічого не створюється.
@@ -632,7 +775,8 @@ mod tests {
             }
         });
         let output = if out.ends_with(".iso") { Output::Iso { path: out } } else { Output::Folder { path: out } };
-        let req = BuildRequest { name: "Manual".into(), videos, standard: Standard::Pal, disc: DiscType::Dvd5, quality: Quality::Auto, output };
+        let req =
+            BuildRequest { name: "Manual".into(), videos, standard: Standard::Pal, disc: DiscType::Dvd5, quality: Quality::Auto, output, menu: None };
         let d = run(None, req, Arc::new(AtomicBool::new(false)), report);
         assert!(d.ok, "{:?}", d.error);
     }

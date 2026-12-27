@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { t } from "../i18n";
 import { inApp, type Mode, type Step } from "../lib/api";
 import { cancelBuild, chooseFolder, chooseIsoPath, refreshDrives, startBuild } from "../lib/actions";
-import { fmtDur, fmtGb, fmtNum, readyVideos, update, useStore, VIDEO_COLORS } from "../lib/store";
+import { fmtDur, fmtGb, fmtNum, MAX_MENU_BUTTONS, menuButtonCount, readyVideos, update, useStore, VIDEO_COLORS } from "../lib/store";
 import type { View } from "../components/Sidebar";
 import { Status } from "../components/Status";
 import { CapacityBar } from "../components/CapacityBar";
@@ -54,10 +54,11 @@ const MODES: [Mode, string, string][] = [
   ["folder", b.modeFolder, b.modeFolderHint],
 ];
 
-function stepsFor(mode: Mode, verify: boolean, alsoIso: boolean): Step[] {
-  if (mode === "folder") return ["encode", "author"];
-  if (mode === "iso") return ["encode", "author", "iso"];
-  return ["encode", "author", ...(alsoIso ? (["iso"] as Step[]) : []), "burn", ...(verify ? (["verify"] as Step[]) : [])];
+function stepsFor(mode: Mode, verify: boolean, alsoIso: boolean, menu: boolean): Step[] {
+  const head: Step[] = menu ? ["encode", "menu", "author"] : ["encode", "author"];
+  if (mode === "folder") return head;
+  if (mode === "iso") return [...head, "iso"];
+  return [...head, ...(alsoIso ? (["iso"] as Step[]) : []), "burn", ...(verify ? (["verify"] as Step[]) : [])];
 }
 
 const mins = (s: number) => (s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);
@@ -85,6 +86,11 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
     [videos.length > 0, videos.length ? b.chkVideos : b.chkNoVideos, videos.length ? "" : b.add, "project"],
     [!!plan?.fits, plan?.fits || !videos.length ? b.chkFits(s.disc) : b.chkNoFit(s.disc), plan?.fits ? "" : b.change, "project"],
   ];
+  if (s.menuOn) {
+    const n = menuButtonCount(s);
+    const ok = n > 0 && n <= MAX_MENU_BUTTONS;
+    checks.push([ok, ok ? b.chkMenu(n) : b.chkMenuBad, ok ? "" : b.change, "editor"]);
+  }
   if (s.mode === "disc") {
     let text: string = b.chkDisc;
     if (!drive || drive.media === "none") text = b.chkNoDisc;
@@ -96,7 +102,7 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
   }
   const blocking = checks.some((c) => !c[0]);
 
-  const steps = s.progress?.steps ?? stepsFor(s.mode, s.verify, s.alsoIso);
+  const steps = s.progress?.steps ?? stepsFor(s.mode, s.verify, s.alsoIso, s.menuOn);
   const cur = s.progress ? steps.indexOf(s.progress.step) : -1;
   const pct = s.done?.ok ? 100 : (s.progress?.percent ?? 0);
   const failed = s.build === "done" && s.done && !s.done.ok;

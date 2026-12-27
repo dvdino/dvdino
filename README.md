@@ -5,9 +5,10 @@
 <p align="center">Free, offline, open-source DVD-Video authoring with menus — and burning to disc.<br>
 <i>Безкоштовна офлайн-програма, яка робить DVD-Video з меню і записує його на диск.</i></p>
 
-> **Status: early development (stage 2 of 7 — video to disc without a menu).** You can add videos,
-> pick DVD-5/9, PAL/NTSC and quality, and get a VIDEO_TS folder, an ISO image or a burned disc.
-> Menus arrive in stage 3.
+> **Status: early development (stage 3 of 7 — simple disc menu).** You can add videos,
+> pick DVD-5/9, PAL/NTSC and quality, make a simple menu (title, *Play all*, a button for each video,
+> a background color or your own picture, a highlight color) and get a VIDEO_TS folder, an ISO image
+> or a burned disc. The full menu editor arrives in stage 4.
 
 ## What it is
 

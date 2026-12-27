@@ -1,6 +1,7 @@
 mod dvd;
 mod job;
 mod media;
+mod menu;
 mod tools;
 
 use serde::Serialize;
@@ -73,6 +74,20 @@ async fn probe_videos(app: tauri::AppHandle, paths: Vec<String>) -> Vec<ProbeRes
 #[tauri::command]
 fn plan_disc(durations: Vec<f64>, disc: dvd::DiscType, quality: dvd::Quality) -> dvd::Plan {
     dvd::plan(&durations, disc, quality)
+}
+
+/// Меню з підсвіченою кнопкою для сторінки Menu editor (той самий малюнок, що піде на диск).
+#[tauri::command]
+async fn menu_preview(
+    app: tauri::AppHandle,
+    menu: menu::MenuRequest,
+    selected: Option<usize>,
+    pressed: bool,
+) -> Result<menu::MenuPreview, String> {
+    let dir = tools::tools_dir(&app);
+    tauri::async_runtime::spawn_blocking(move || menu::preview(dir.as_deref(), &menu, selected, pressed))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize)]
@@ -187,6 +202,7 @@ pub fn run() {
             app_info,
             probe_videos,
             plan_disc,
+            menu_preview,
             list_drives,
             start_build,
             cancel_build

@@ -1,0 +1,68 @@
+/* Етап 3: «Редактор меню». Розкладка — як «Проєкт»: полотно ~2/3, налаштування вужчою панеллю праворуч. */
+
+.grid.editor { grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); align-items: stretch; }
+@media (max-width: 1000px) { .grid.editor { grid-template-columns: 1fr; } }
+
+/* Кадр телевізора 4:3. Малюнок у ньому — той самий, що піде на диск. */
+.tv {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #000;
+  outline: none;
+}
+.tv:focus-visible { box-shadow: 0 0 0 2px var(--acc); }
+.tv img { width: 100%; height: 100%; display: block; user-select: none; }
+.tv .hit { position: absolute; border: 0; padding: 0; background: transparent; border-radius: 999px; cursor: pointer; }
+.tv .hit:focus-visible { outline: none; }
+.tv-note { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; }
+.tv.off {
+  background: var(--bg);
+  border: 1.5px dashed #3A3A42;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding: 30px;
+}
+
+.keys { gap: 8px; flex-wrap: nowrap; }
+.keys kbd {
+  min-width: 34px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line2);
+  background: var(--panel2);
+  display: inline-grid;
+  place-items: center;
+  font: 600 13px var(--font);
+  flex: none;
+}
+.explain { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 16px; }
+.explain > div { display: flex; align-items: baseline; gap: 10px; }
+.explain i { width: 8px; height: 8px; border-radius: 2px; background: var(--acc); flex: none; position: relative; top: -1px; }
+
+.field { display: flex; flex-direction: column; gap: 8px; }
+.seg.full { display: flex; }
+.seg.full button { flex: 1; min-height: 38px; }
+
+.labels { display: flex; flex-direction: column; gap: 6px; padding-left: 30px; }
+.lab-row { position: relative; }
+.lab-row .sw { position: absolute; left: 12px; top: 50%; margin-top: -5px; width: 10px; height: 10px; border-radius: 3px; }
+.lab-row .inp { min-height: 34px; font-size: 14px; padding-left: 32px; }
+
+.sws { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.swb { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line2); padding: 0; flex: none; }
+.swb.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--acc); }
+/* У кольорів підсвітки рамка біла: лаймова рамка на лаймовому квадраті не видна. */
+.swb.hl { border-color: transparent; }
+.swb.hl.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px #fff; }
+.btn.pic { flex: 1; min-width: 80px; height: 36px; min-height: 36px; }
+.btn.pic.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.pic-row { gap: 8px; flex-wrap: nowrap; }
+.hl-hint { font-size: 12px; margin-left: 4px; }

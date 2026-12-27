@@ -8,7 +8,25 @@ export type Standard = "PAL" | "NTSC";
 export type DiscType = "DVD-5" | "DVD-9";
 export type Quality = "best" | "auto" | "compact";
 export type Mode = "disc" | "iso" | "folder";
-export type Step = "encode" | "author" | "iso" | "burn" | "verify";
+export type Step = "encode" | "menu" | "author" | "iso" | "burn" | "verify";
+export type MenuPreset = "night" | "graphite" | "ocean" | "forest" | "plum";
+export type AfterVideo = "menu" | "next";
+
+/** Меню диска, як його малює Rust-частина (крейт dvdino-menu). */
+export type MenuSpec = {
+  title: string;
+  playAll: boolean;
+  playAllLabel: string;
+  items: string[];
+  preset: MenuPreset;
+  highlight: string;
+  picture: string | null;
+  after: AfterVideo;
+};
+
+/** Кнопка меню: плашка в кадрі 720×540 і куди ведуть стрілки пульта (номери з 0). */
+export type MenuButton = { label: string; play: boolean; x: number; y: number; w: number; h: number; up: number; down: number; left: number; right: number };
+export type MenuPreview = { png: string; buttons: MenuButton[]; columns: number };
 
 export type VideoInfo = {
   path: string;
@@ -71,6 +89,7 @@ export type BuildRequest = {
     | { kind: "disc"; driveId: string; verify: boolean; alsoIso: string | null }
     | { kind: "iso"; path: string }
     | { kind: "folder"; path: string };
+  menu: MenuSpec | null;
 };
 
 export const MOCK = import.meta.env.DEV && new URLSearchParams(location.search).has("mock");
@@ -90,6 +109,22 @@ function mockPlan(durations: number[], disc: DiscType, q: Quality): Plan {
 export async function planDisc(durations: number[], disc: DiscType, quality: Quality): Promise<Plan> {
   if (MOCK || !isTauri()) return mockPlan(durations, disc, quality);
   return invoke<Plan>("plan_disc", { durations, disc, quality });
+}
+
+export async function menuPreview(menu: MenuSpec, selected: number | null, pressed: boolean): Promise<MenuPreview> {
+  if (MOCK || !isTauri()) {
+    // У браузері малювати нічим — лише розкладка кнопок для перевірки сторінки.
+    const labels = [...(menu.playAll ? [menu.playAllLabel] : []), ...menu.items];
+    const n = labels.length;
+    return {
+      png: "",
+      columns: 1,
+      buttons: labels.map((label, i) => ({
+        label, play: menu.playAll && i === 0, x: 72, y: 205 + i * 58, w: 300, h: 44, up: (i + n - 1) % n, down: (i + 1) % n, left: i, right: i,
+      })),
+    };
+  }
+  return invoke<MenuPreview>("menu_preview", { menu, selected, pressed });
 }
 
 export async function probeVideos(paths: string[]): Promise<ProbeResult[]> {
@@ -160,12 +195,13 @@ export async function onBuildEvents(h: Handlers): Promise<UnlistenFn> {
 // Імітація збірки для перегляду в браузері.
 function mockRun(req: BuildRequest) {
   mockCancel = false;
+  const head: Step[] = req.menu ? ["encode", "menu", "author"] : ["encode", "author"];
   const steps: Step[] =
     req.output.kind === "folder"
-      ? ["encode", "author"]
+      ? head
       : req.output.kind === "iso"
-        ? ["encode", "author", "iso"]
-        : ["encode", "author", ...(req.output.alsoIso ? (["iso"] as Step[]) : []), "burn", ...(req.output.verify ? (["verify"] as Step[]) : [])];
+        ? [...head, "iso"]
+        : [...head, ...(req.output.alsoIso ? (["iso"] as Step[]) : []), "burn", ...(req.output.verify ? (["verify"] as Step[]) : [])];
   let p = 0;
   const started = Date.now();
   const timer = setInterval(() => {

@@ -66,7 +66,7 @@ impl Standard {
             Standard::Ntsc => "ntsc-dvd",
         }
     }
-    fn dvdauthor_format(self) -> &'static str {
+    pub fn dvdauthor_format(self) -> &'static str {
         match self {
             Standard::Pal => "pal",
             Standard::Ntsc => "ntsc",
@@ -195,6 +195,43 @@ pad={sq_w}:{h}:(ow-iw)/2:(oh-ih)/2:black,scale=720:{h},setsar=1,setdar=4/3"
         output.into(),
     ]);
     a
+}
+
+/// Початки глав для dvdauthor: "0:00:00,0:05:00".
+pub fn chapters_csv(marks: &[f64]) -> String {
+    marks.iter().map(|m| hms(*m)).collect::<Vec<_>>().join(",")
+}
+
+/// Аргументи FFmpeg для меню: нерухомий кадр із PNG на 2 секунди з тишею (dvdauthor тримає його на екрані).
+pub fn menu_ffmpeg_args(png: &str, output: &str, std: Standard) -> Vec<String> {
+    let rate = if std == Standard::Pal { "25" } else { "30000/1001" };
+    let h = std.height();
+    [
+        "-hide_banner", "-nostdin", "-y", "-loop", "1", "-framerate", rate, "-i", png,
+        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-t", "2",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .chain([
+        "-vf".to_string(),
+        format!("scale=720:{h},setsar=1,setdar=4/3"),
+        "-target".into(),
+        std.ffmpeg_target().into(),
+        "-aspect".into(),
+        "4:3".into(),
+        "-b:v".into(),
+        "5000k".into(),
+        "-c:a".into(),
+        "ac3".into(),
+        "-b:a".into(),
+        format!("{AUDIO_KBPS}k"),
+        "-ar".into(),
+        "48000".into(),
+        "-ac".into(),
+        "2".into(),
+        output.into(),
+    ])
+    .collect()
 }
 
 /// Одне відео для dvdauthor: файл MPEG і моменти глав.

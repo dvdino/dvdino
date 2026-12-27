@@ -1,7 +1,7 @@
 // Дії над проєктом і збіркою.
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
-import { fromInfo, getState, readyVideos, uid, update, type Video } from "./store";
+import { fromInfo, getState, menuSpec, readyVideos, uid, update, type Video } from "./store";
 import { t } from "../i18n";
 
 const VIDEO_EXT = ["mp4", "mov", "mkv", "avi", "m4v", "mpg", "mpeg", "m2ts", "mts", "ts", "wmv", "webm", "flv", "3gp", "vob", "dv"];
@@ -43,6 +43,19 @@ export async function pickVideos() {
   const r = await open({ multiple: true, title: t.pages.project.pickTitle, filters: [{ name: t.pages.project.videoFilter, extensions: VIDEO_EXT }] });
   if (!r) return;
   await addPaths(Array.isArray(r) ? r : [r]);
+}
+
+const IMAGE_EXT = ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff", "gif"];
+
+export async function pickMenuPicture() {
+  const e = t.pages.editor;
+  const r = await open({ multiple: false, title: e.pictureTitle, filters: [{ name: e.pictureFilter, extensions: IMAGE_EXT }] });
+  if (!r || Array.isArray(r)) return;
+  update({ menuPicture: r });
+}
+
+export function setVideoLabel(id: string, label: string) {
+  update((s) => ({ videos: s.videos.map((v) => (v.id === id ? { ...v, label } : v)) }));
 }
 
 export function removeVideo(id: string) {
@@ -125,6 +138,7 @@ export async function startBuild() {
     disc: s.disc,
     quality: s.quality,
     output,
+    menu: menuSpec(s),
   };
   update({ build: "running", progress: null, done: null, log: [] });
   try {
