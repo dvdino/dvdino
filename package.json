@@ -1,7 +1,7 @@
 {
   "name": "dvdino",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "DVDino — free offline DVD-Video authoring with menus",
   "license": "GPL-3.0-only",
   "type": "module",
