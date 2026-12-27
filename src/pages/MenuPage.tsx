@@ -536,6 +536,26 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
     });
   };
 
+  /** Рівні проміжки між вибраними: крайні лишаються, решта стає між ними. */
+  const distribute = (axis: "x" | "y") => {
+    const bs = selIds.map((id) => ({ id, b: boxOf(id) })).filter((x): x is { id: string; b: Box } => !!x.b);
+    if (bs.length < 3) return;
+    const pos = (b: Box) => (axis === "x" ? b.x : b.y);
+    const len = (b: Box) => (axis === "x" ? b.w : b.h);
+    bs.sort((a, b) => pos(a.b) - pos(b.b));
+    const first = bs[0].b;
+    const last = bs[bs.length - 1].b;
+    const gap = (pos(last) + len(last) - pos(first) - bs.reduce((t, x) => t + len(x.b), 0)) / (bs.length - 1);
+    editDesign((d) => {
+      let at = pos(first);
+      for (const { id, b } of bs) {
+        placeIn(d, screenId, id, axis === "x" ? at : b.x, axis === "y" ? at : b.y, b.w);
+        at += len(b) + gap;
+      }
+      return d;
+    });
+  };
+
   // ── Напрямні: тягнути з лінійки на полотно; назад на лінійку — прибрати ─────
   const startGuide = (axis: "v" | "h", index: number | null) => (ev: PointerEvent) => {
     if (remote || ev.button !== 0) return;
@@ -1009,6 +1029,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
               alignTo={alignTo}
               onAlignTo={setAlignTo}
               onAlign={alignSel}
+              onDistribute={distribute}
               canDelete={selIds.some((id) => els.some((q) => q.id === id && !q.role))}
               onDelete={() => removeEls(selIds)}
             />
@@ -1087,6 +1108,7 @@ function MultiPanel({
   alignTo,
   onAlignTo,
   onAlign,
+  onDistribute,
   canDelete,
   onDelete,
 }: {
@@ -1094,6 +1116,7 @@ function MultiPanel({
   alignTo: "sel" | "frame";
   onAlignTo: (a: "sel" | "frame") => void;
   onAlign: (how: AlignHow) => void;
+  onDistribute: (axis: "x" | "y") => void;
   canDelete: boolean;
   onDelete: () => void;
 }) {
@@ -1111,6 +1134,30 @@ function MultiPanel({
         <Seg<"sel" | "frame"> value={alignTo} options={["sel", "frame"]} names={{ sel: e.alignToSel, frame: e.alignToFrame }} onChange={onAlignTo} />
       </Field>
       <AlignRow onAlign={onAlign} />
+      <Field label={e.distribute}>
+        <div className="dist">
+          {(["x", "y"] as const).map((a) => (
+            <button key={a} className="btn sm" disabled={count < 3} title={count < 3 ? e.distributeNeeds : undefined} onClick={() => onDistribute(a)}>
+              <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="currentColor">
+                {a === "x" ? (
+                  <>
+                    <rect x="1" y="2" width="1.5" height="14" rx=".75" />
+                    <rect x="15.5" y="2" width="1.5" height="14" rx=".75" />
+                    <rect x="6.5" y="5" width="5" height="8" rx="1" />
+                  </>
+                ) : (
+                  <>
+                    <rect x="2" y="1" width="14" height="1.5" rx=".75" />
+                    <rect x="2" y="15.5" width="14" height="1.5" rx=".75" />
+                    <rect x="5" y="6.5" width="8" height="5" rx="1" />
+                  </>
+                )}
+              </svg>
+              {a === "x" ? e.distributeX : e.distributeY}
+            </button>
+          ))}
+        </div>
+      </Field>
     </>
   );
 }
