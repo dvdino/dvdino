@@ -72,6 +72,11 @@ pub struct Item {
     pub target: Option<Target>,
     #[serde(skip)]
     pub font: FontId,
+    /// Свій шрифт (файл і номер у файлі), якщо є.
+    #[serde(skip)]
+    pub font_file: Option<(String, u32)>,
+    /// Свій шрифт не відкрився — показано Manrope (для попередження).
+    pub missing_font: bool,
     #[serde(skip)]
     pub size: f32,
     #[serde(skip)]
@@ -169,7 +174,7 @@ fn icon_w(icon: Icon, size: f32) -> f32 {
 
 /// Розставляє один елемент. `text` — що написати (для ролей його підставляє програма).
 pub fn place(el: &El, text: &str) -> Item {
-    let f = face(el.font);
+    let (f, missing_font) = crate::fonts::resolve(el.font, el.font_file.as_deref(), el.font_index);
     let size = el.size.clamp(6.0, 160.0);
     let color = parse_hex(&el.color).unwrap_or([255, 255, 255]);
     let spacing = el.spacing.clamp(0.0, 40.0);
@@ -209,6 +214,8 @@ pub fn place(el: &El, text: &str) -> Item {
         button: None,
         target: None,
         font: el.font,
+        font_file: el.font_file.clone().filter(|f| !f.is_empty()).map(|f| (f, el.font_index)),
+        missing_font,
         size,
         spacing,
         color,
@@ -275,12 +282,18 @@ fn resolve(doc: &Doc, ix: &Index, a: &Action, on_main: bool) -> Option<Target> {
 
 /// Сітка: `n` клітинок, розставлених у `rect` по `cols` у рядку; повертає (x, y, ширина, висота клітинки).
 fn cells(rect: Rect, n: usize, cols: usize, rows: usize, cell_w: f32, cell_h: f32) -> Vec<(f32, f32)> {
-    let gx = if cols > 1 { (rect.w - cell_w * cols as f32) / (cols - 1) as f32 } else { 0.0 };
-    let gy = if rows > 1 { (rect.h - cell_h * rows as f32) / (rows - 1) as f32 } else { 0.0 };
+    // Кадри тримаються купкою посередині рамки: проміжки не ширші за GAP_X / GAP_Y.
+    const GAP_X: f32 = 28.0;
+    const GAP_Y: f32 = 18.0;
+    let gx = if cols > 1 { ((rect.w - cell_w * cols as f32) / (cols - 1) as f32).clamp(0.0, GAP_X) } else { 0.0 };
+    let gy = if rows > 1 { ((rect.h - cell_h * rows as f32) / (rows - 1) as f32).clamp(0.0, GAP_Y) } else { 0.0 };
+    let bw = cell_w * cols as f32 + gx * (cols - 1) as f32;
+    let bh = cell_h * rows as f32 + gy * (rows - 1) as f32;
+    let (x0, y0) = (rect.x + ((rect.w - bw) / 2.0).max(0.0), rect.y + ((rect.h - bh) / 2.0).max(0.0));
     (0..n)
         .map(|i| {
             let (r, c) = (i / cols, i % cols);
-            (rect.x + c as f32 * (cell_w + gx), rect.y + r as f32 * (cell_h + gy))
+            (x0 + c as f32 * (cell_w + gx), y0 + r as f32 * (cell_h + gy))
         })
         .collect()
 }
@@ -310,6 +323,8 @@ fn text_grid(rect: Rect, labels: &[String], targets: Vec<Target>) -> Vec<Item> {
                 y: rect.y + r as f32 * step,
                 size,
                 font: FontId::Manrope,
+                font_file: None,
+                font_index: 0,
                 color: "#FFFFFF".into(),
                 align: Align::Left,
                 action: Action::None,
@@ -373,6 +388,8 @@ fn thumb_grid(rect: Rect, per: usize, video: usize, chapters: &[(usize, &Chapter
                 button: None,
                 target: Some(Target::Chapter { video, chapter: *ci }),
                 font: FontId::Manrope,
+                font_file: None,
+                missing_font: false,
                 size: ls,
                 spacing: 0.0,
                 color: [255, 255, 255],
@@ -399,6 +416,8 @@ fn grid_item(rect: Rect) -> Item {
         button: None,
         target: None,
         font: FontId::Manrope,
+                font_file: None,
+                missing_font: false,
         size: 0.0,
         spacing: 0.0,
         color: [255, 255, 255],

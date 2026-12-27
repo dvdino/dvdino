@@ -69,6 +69,30 @@ export async function pickMenuPicture(screen: string | null) {
   });
 }
 
+const FONT_EXT = ["ttf", "otf", "ttc", "otc"];
+
+/** Свій файл шрифту для напису. Повертає шлях і назву (з імені файлу). */
+export async function pickFontFile(): Promise<{ path: string; name: string } | null> {
+  const e = t.pages.editor;
+  if (api.MOCK) {
+    // У браузері шрифт реєструється на сторінці й шукається за назвою.
+    const [f] = await api.browserPick(".ttf,.otf,.woff,.woff2", false);
+    if (!f) return null;
+    const name = f.name.replace(/\.[^.]+$/, "");
+    try {
+      const face = new FontFace(name, await f.arrayBuffer());
+      await face.load();
+      document.fonts.add(face);
+    } catch {
+      return null;
+    }
+    return { path: `browser:${name}`, name };
+  }
+  const r = await open({ multiple: false, title: e.fontFileTitle, filters: [{ name: e.fontFilter, extensions: FONT_EXT }] });
+  if (!r || Array.isArray(r)) return null;
+  return { path: r, name: (r.split(/[\\/]/).pop() ?? r).replace(/\.[^.]+$/, "") };
+}
+
 export function setVideoLabel(id: string, label: string) {
   update((s) => ({ videos: s.videos.map((v) => (v.id === id ? { ...v, label } : v)) }));
 }

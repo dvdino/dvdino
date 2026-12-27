@@ -16,5 +16,7 @@ export function problemText(p: Problem): string {
       return e.chkNoButtons(p.pageName);
     case "tooManyButtons":
       return e.chkTooMany(p.label, p.pageName);
+    case "missingFont":
+      return e.chkFont(p.label, p.pageName);
   }
 }

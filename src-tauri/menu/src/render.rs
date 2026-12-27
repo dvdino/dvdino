@@ -180,8 +180,15 @@ fn scale_for(height: u32) -> Transform {
     Transform::from_scale(1.0, height as f32 / H)
 }
 
+fn item_face(it: &Item) -> &'static crate::fonts::Face {
+    match &it.font_file {
+        Some((file, index)) => crate::fonts::resolve(it.font, Some(file), *index).0,
+        None => face(it.font),
+    }
+}
+
 fn text_path(it: &Item, s: &str, x: f32) -> Option<Path> {
-    face(it.font).path(it.size, it.spacing, x, it.baseline, s)
+    item_face(it).path(it.size, it.spacing, x, it.baseline, s)
 }
 
 /// Підпис елемента (зі значком і другим підписом праворуч).
@@ -192,7 +199,7 @@ fn draw_label(pm: &mut Pixmap, it: &Item, paint: &Paint, t: Transform, thicken: 
             pm.stroke_path(p, paint, &Stroke { width: thicken, ..Stroke::default() }, t, None);
         }
     };
-    let f = face(it.font);
+    let f = item_face(it);
     match it.icon {
         Icon::Play => fill(pm, &play_icon(it.text_x - it.size * 1.15, it.baseline, it.size)),
         Icon::Left => {
@@ -223,7 +230,12 @@ pub fn render_background(page: &Page, assets: &Assets, height: u32) -> Pixmap {
     let t = scale_for(height);
     match page.bg.picture.as_ref().and_then(|p| assets.pictures.get(p)) {
         Some(p) => draw_picture(&mut pm, p, t),
-        None => draw_preset(&mut pm, page.bg.preset, t),
+        None => match page.bg.color.as_deref().and_then(crate::layout::parse_hex) {
+            Some(c) => {
+                pm.fill_rect(full_rect(), &solid(color(c, 1.0)), t, None);
+            }
+            None => draw_preset(&mut pm, page.bg.preset, t),
+        },
     }
     let dim = f32::from(page.bg.dim.min(80)) / 100.0;
     if dim > 0.0 {

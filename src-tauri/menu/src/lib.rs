@@ -17,6 +17,7 @@ pub mod render;
 
 pub use author::{button_rect, dvdauthor_xml, spumux_xml, TitleRef};
 pub use check::{check, Problem, ProblemKind};
+pub use fonts::{installed_fonts, InstalledFont};
 pub use layout::{expand, hms_short, nav, parse_hex, Item, ItemKind, Page, PageKind, Target, H, MAX_BUTTONS, MAX_SCREENS, SAFE, W};
 pub use model::*;
 pub use render::{png_data_url, render_background, render_preview, render_subpicture, select_rgb, thumb_key, Assets, INK, LIME, WHITE};
@@ -41,6 +42,8 @@ mod tests {
             action,
             icon: Icon::None,
             spacing: 0.0,
+            font_file: None,
+            font_index: 0,
         }
     }
 
@@ -152,7 +155,7 @@ mod tests {
         d.screens.push(Screen {
             id: "extras".into(),
             name: "Extras".into(),
-            bg: Background { preset: Preset::Ocean, picture: None, dim: 20 },
+            bg: Background { preset: Preset::Ocean, picture: None, dim: 20, color: None },
             elements: vec![el("b", Kind::Button, "Back", 72.0, 400.0, 22.0, Action::Back)],
         });
         let pages = expand(&d).unwrap();
@@ -258,14 +261,14 @@ mod tests {
         let mut pic = tiny_skia::Pixmap::new(720, 540).unwrap();
         pic.fill(tiny_skia::Color::WHITE);
         assets.pictures.insert("p.jpg".into(), pic);
-        d.screens[0].bg = Background { preset: Preset::Night, picture: Some("p.jpg".into()), dim: 50 };
+        d.screens[0].bg = Background { preset: Preset::Night, picture: Some("p.jpg".into()), dim: 50, color: None };
         let pages = expand(&d).unwrap();
         let bg = render_background(&pages[0], &assets, 480);
         let px = bg.pixel(700, 470).unwrap();
         assert!((120..=135).contains(&px.red()), "{}", px.red());
         assert_eq!(pages[0].needs().0.as_deref(), Some("p.jpg"));
         for preset in [Preset::Graphite, Preset::Ocean, Preset::Forest, Preset::Plum] {
-            d.screens[0].bg = Background { preset, picture: None, dim: 0 };
+            d.screens[0].bg = Background { preset, picture: None, dim: 0, color: None };
             render_background(&expand(&d).unwrap()[0], &assets, 480);
         }
     }

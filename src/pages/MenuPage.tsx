@@ -1,9 +1,10 @@
 // Етап 4: повний редактор меню. Полотно показує той самий малюнок, що піде на диск
 // (його малює Rust-частина); поверх нього — рамки елементів, які можна тягнути й масштабувати.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+// Під час перетягування малюнок перемальовується наживо, тож елемент видно, поки його рухаєш.
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { t } from "../i18n";
-import { inApp, menuPreview, type MenuItem, type MenuPreview, type Problem } from "../lib/api";
-import { pickMenuPicture, setChapterMarks, setChapterNames } from "../lib/actions";
+import { inApp, listFonts, menuPreview, type InstalledFont, type MenuItem, type MenuPreview, type MenuRequest, type Problem } from "../lib/api";
+import { pickFontFile, pickMenuPicture, setChapterMarks, setChapterNames } from "../lib/actions";
 import {
   canUndo,
   editDesign,
@@ -42,6 +43,7 @@ import {
 } from "../lib/menuDesign";
 import type { View } from "../components/Sidebar";
 import { Status } from "../components/Status";
+import { ColorPicker } from "../components/ColorPicker";
 import { problemText } from "./menuText";
 
 const e = t.pages.editor;
@@ -58,15 +60,22 @@ const PRESET_CSS: Record<string, string> = {
 type Box = { x: number; y: number; w: number; h: number };
 type Corner = "tl" | "tr" | "bl" | "br";
 type Drag = {
-  id: string;
+  /** Що тягнемо: один елемент або кілька вибраних (рамку сітки глав звуть "grid"). */
+  ids: string[];
   mode: "move" | Corner;
   sx: number;
   sy: number;
-  box: Box;
-  /** Поточний прямокутник під час перетягування. */
-  now: Box;
+  start: Record<string, Box>;
+  /** Зсув під час руху (уже з прилипанням). */
+  dx: number;
+  dy: number;
+  /** Новий прямокутник під час зміни розміру (лише для одного елемента). */
+  rbox: Box | null;
   moved: boolean;
 };
+type Marquee = { x0: number; y0: number; x1: number; y1: number; add: boolean };
+type GuideDrag = { axis: "v" | "h"; index: number | null; pos: number; out: boolean };
+type AlignHow = "left" | "hcenter" | "right" | "top" | "vmiddle" | "bottom";
 
 const pct = (b: Box) => ({
   left: `${(b.x / W) * 100}%`,
@@ -78,6 +87,12 @@ const fileName = (p: string) => (p.startsWith("blob:") ? p.slice(p.indexOf("#") 
 const anchorX = (al: Align, left: number, w: number) => (al === "center" ? left + w / 2 : al === "right" ? left + w : left);
 const round = (v: number) => Math.round(v * 10) / 10;
 const SNAP = 6;
+const union = (bs: Box[]): Box => {
+  const x = Math.min(...bs.map((b) => b.x));
+  const y = Math.min(...bs.map((b) => b.y));
+  return { x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
+};
+const NO_GUIDES = { v: [] as number[], h: [] as number[] };
 
 function actValue(a: Act): string {
   switch (a.type) {
@@ -100,16 +115,59 @@ function parseAct(v: string): Act {
   return { type: "none" };
 }
 
+/** Список елементів, які зараз на полотні: екран або шаблон меню глав. */
+function listIn(d: MenuDesign, screenId: string | null): El[] {
+  const sc = screenId ? d.screens.find((x) => x.id === screenId) : null;
+  return sc ? sc.elements : d.chapters.elements;
+}
+
+/** Ставить елемент (або рамку сітки) так, щоб його лівий верхній кут був у (x, y). */
+function placeIn(d: MenuDesign, screenId: string | null, id: string, x: number, y: number, w: number) {
+  if (id === "grid") {
+    d.chapters.grid = { ...d.chapters.grid, x: round(x), y: round(y) };
+    return;
+  }
+  const el = listIn(d, screenId).find((q) => q.id === id);
+  if (!el) return;
+  el.x = round(anchorX(el.align, x, w));
+  el.y = round(y);
+}
+
+/** Задум із ще не відпущеним перетягуванням (для малювання наживо і для збереження). */
+function applyDrag(design: MenuDesign, screenId: string | null, d: Drag): MenuDesign {
+  const out = structuredClone(design);
+  if (d.mode === "move") {
+    for (const id of d.ids) {
+      const b = d.start[id];
+      if (b) placeIn(out, screenId, id, b.x + d.dx, b.y + d.dy, b.w);
+    }
+    return out;
+  }
+  const id = d.ids[0];
+  const b = d.start[id];
+  const n = d.rbox;
+  if (!b || !n) return out;
+  if (id === "grid") {
+    out.chapters.grid = { x: round(n.x), y: round(n.y), w: round(n.w), h: round(n.h) };
+    return out;
+  }
+  const el = listIn(out, screenId).find((q) => q.id === id);
+  if (!el) return out;
+  const k = el.kind === "bar" ? n.w / b.w : n.h / b.h;
+  el.size = round(Math.min(el.kind === "bar" ? 576 : 140, Math.max(el.kind === "bar" ? 4 : 8, el.size * k)));
+  el.x = round(anchorX(el.align, n.x, n.w));
+  el.y = round(n.y);
+  return out;
+}
+
 export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
   const s = useStore((x) => x);
   const app = inApp();
   const design = menuDesign(s);
   const videos = readyVideos(s);
-  const spec = menuSpec(s);
-  const key = JSON.stringify(spec);
 
   const [tab, setTab] = useState("s:main");
-  const [sel, setSel] = useState<string | null>(null);
+  const [selIds, setSelIds] = useState<string[]>([]);
   const [remote, setRemote] = useState(false);
   const [rsel, setRsel] = useState(0);
   const [pressed, setPressed] = useState(false);
@@ -121,40 +179,65 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
   const [dd, setDd] = useState(false);
   const [help, setHelp] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [guides, setGuides] = useState<{ v: number[]; h: number[] }>({ v: [], h: [] });
+  const [marq, setMarq] = useState<Marquee | null>(null);
+  const [gdrag, setGdrag] = useState<GuideDrag | null>(null);
+  const [snapLines, setSnapLines] = useState<{ v: number[]; h: number[] }>(NO_GUIDES);
+  const [alignTo, setAlignTo] = useState<"sel" | "frame">("sel");
+  const [tabDrag, setTabDrag] = useState<{ key: string; order: string[]; sx: number; moved: boolean } | null>(null);
   const cv = useRef<HTMLDivElement>(null);
+  const tabEls = useRef(new Map<string, HTMLElement>());
+  const dragged = useRef(false);
+
+  const sel = selIds.length === 1 ? selIds[0] : null;
+  const setSel = (id: string | null) => setSelIds(id ? [id] : []);
 
   // Що зараз відкрито: екран чи шаблон меню глав (сторінки глав і меню вибору відео).
   const screen = tab.startsWith("s:") ? (design.screens.find((x) => `s:${x.id}` === tab) ?? design.screens[0]) : null;
+  const screenId = screen?.id ?? null;
   const els: El[] = screen ? screen.elements : design.chapters.elements;
   const selEl = els.find((x) => x.id === sel) ?? null;
   const page = pv?.page ?? null;
+  const guides = design.guides ?? NO_GUIDES;
 
   const items = page?.items ?? [];
-  const selBtn = remote ? rsel : (items.find((i) => i.el === sel && i.button !== null)?.button ?? 0);
+  const selBtn = remote ? rsel : (items.find((i) => i.el !== null && selIds.includes(i.el) && i.button !== null)?.button ?? 0);
 
+  // Під час перетягування малюємо задум із новим місцем чи розміром, ще не зберігаючи його.
+  const draft = drag?.moved ? applyDrag(design, screenId, drag) : null;
+  const spec = menuSpec(draft ? { ...s, menuDesign: draft } : s);
+  const key = JSON.stringify(spec);
+
+  // Малюнок: одночасно лише один запит, а коли він повертається — беремо найновіший задум.
+  const want = useRef<{ spec: MenuRequest; tab: string; sel: number; pressed: boolean; draft: boolean } | null>(null);
+  const busy = useRef(false);
+  const pump = useCallback(() => {
+    if (busy.current || !want.current) return;
+    const w = want.current;
+    want.current = null;
+    busy.current = true;
+    menuPreview(w.spec, w.tab, w.sel, w.pressed)
+      .then((r) => {
+        setPv(r);
+        setErr(null);
+        if (!w.draft) {
+          if (r.page.key !== w.tab) setTab(r.page.key);
+          const bad = r.problems.find((p) => p.blocks);
+          update({ menuStatus: { pages: r.pages.length, blocking: bad ? problemText(bad) : null } });
+        }
+      })
+      .catch((x) => setErr(String(x)))
+      .finally(() => {
+        busy.current = false;
+        pump();
+      });
+  }, []);
   useEffect(() => {
     if (!spec) {
       setPv(null);
       return;
     }
-    let live = true;
-    const timer = setTimeout(() => {
-      menuPreview(spec, tab, selBtn, pressed)
-        .then((r) => {
-          if (!live) return;
-          setPv(r);
-          setErr(null);
-          if (r.page.key !== tab) setTab(r.page.key);
-          const bad = r.problems.find((p) => p.blocks);
-          update({ menuStatus: { pages: r.pages.length, blocking: bad ? problemText(bad) : null } });
-        })
-        .catch((x) => live && setErr(String(x)));
-    }, 50);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
+    want.current = { spec, tab, sel: selBtn, pressed, draft: !!draft };
+    pump();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tab, selBtn, pressed]);
 
@@ -175,12 +258,12 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
       const x = list.find((q) => q.id === id);
       if (x) fn(x);
     }, record);
-  const editBg = (fn: (bg: Bg) => void) =>
+  const editBg = (fn: (bg: Bg) => void, record = true) =>
     editDesign((d) => {
       const sc = screen ? d.screens.find((x) => x.id === screen.id) : null;
       fn(sc ? sc.bg : d.chapters.bg);
       return d;
-    });
+    }, record);
 
   const add = (kind: "text" | "button") => {
     const el = newEl(kind, kind === "button" ? { text: e.newButton, y: 300 } : { text: e.newText, y: 240 });
@@ -198,11 +281,11 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
     });
     setSel(copy.id);
   };
-  const removeEl = (id: string) => {
-    const x = els.find((q) => q.id === id);
-    if (!x || x.role) return;
-    editEls((list) => list.filter((q) => q.id !== id));
-    setSel(null);
+  const removeEls = (ids: string[]) => {
+    const gone = new Set(ids.filter((id) => els.some((q) => q.id === id && !q.role)));
+    if (!gone.size) return;
+    editEls((list) => list.filter((q) => !gone.has(q.id)));
+    setSelIds([]);
   };
 
   // ── Сторінки й вкладки ────────────────────────────────
@@ -220,7 +303,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
 
   const go = (k: string) => {
     setTab(k);
-    setSel(null);
+    setSelIds([]);
     setRsel(0);
     setDd(false);
     if (k.startsWith("c:")) setLastVideo(Number(k.split(":")[1]));
@@ -231,31 +314,90 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
   };
   const addScreen = () => {
     if (design.screens.length > MAX_SCREENS) return;
-    const sc = newScreen(e.newMenuName(design.screens.length), design.screens[0].bg);
+    // Перший вільний номер: «Menu 1», «Menu 2»… (після видалення номер не повторюється двічі).
+    let n = 1;
+    while (design.screens.some((x) => x.name === e.newMenuName(n))) n++;
+    const sc = newScreen(e.newMenuName(n), design.screens[0].bg);
     editDesign((d) => ({ ...d, screens: [...d.screens, sc] }));
     go(`s:${sc.id}`);
   };
   const deleteScreen = (id: string) => {
     editDesign((d) => {
       d.screens = d.screens.filter((x) => x.id !== id);
+      d.tabOrder = d.tabOrder?.filter((k) => k !== `s:${id}`);
       for (const sc of d.screens)
         for (const el of sc.elements) if (el.action.type === "menu" && el.action.screen === id) el.action = { type: "none" };
       return d;
     });
-    go("s:main");
+    if (tab === `s:${id}`) go("s:main");
   };
 
-  // ── Полотно: перетягування, масштаб, прилипання ───────
+  // Порядок вкладок після «Main menu» (вона завжди перша): збережений, а нові — у кінці.
+  const tabKeys = [
+    ...(hasPicker ? ["picker"] : []),
+    ...(chapterVideos.length ? ["chapters"] : []),
+    ...design.screens.slice(1).map((x) => `s:${x.id}`),
+  ];
+  const savedOrder = (design.tabOrder ?? []).filter((k) => tabKeys.includes(k));
+  const order = tabDrag?.moved ? tabDrag.order : [...savedOrder, ...tabKeys.filter((k) => !savedOrder.includes(k))];
+
+  const tabDown = (k: string) => (ev: PointerEvent<HTMLButtonElement>) => {
+    if (ev.button !== 0) return;
+    ev.currentTarget.setPointerCapture(ev.pointerId);
+    setTabDrag({ key: k, order, sx: ev.clientX, moved: false });
+  };
+  const tabMove = (ev: PointerEvent<HTMLButtonElement>) => {
+    if (!tabDrag) return;
+    if (!tabDrag.moved && Math.abs(ev.clientX - tabDrag.sx) < 6) return;
+    // Нове місце — скільки інших вкладок лівіше від вказівника.
+    const others = tabDrag.order.filter((k) => k !== tabDrag.key);
+    const at = others.filter((k) => {
+      const r = tabEls.current.get(k)?.getBoundingClientRect();
+      return r ? r.left + r.width / 2 < ev.clientX : false;
+    }).length;
+    const next = [...others.slice(0, at), tabDrag.key, ...others.slice(at)];
+    setTabDrag({ ...tabDrag, order: next, moved: true });
+  };
+  const tabUp = () => {
+    if (!tabDrag) return;
+    const d = tabDrag;
+    setTabDrag(null);
+    if (!d.moved) return;
+    dragged.current = true;
+    setTimeout(() => (dragged.current = false), 0);
+    editDesign((x) => {
+      x.tabOrder = d.order;
+      // Додаткові меню на диску йдуть у тому самому порядку, що й вкладки.
+      const rank = (id: string) => d.order.indexOf(`s:${id}`);
+      x.screens = [x.screens[0], ...x.screens.slice(1).sort((a, b) => rank(a.id) - rank(b.id))];
+      return x;
+    });
+  };
+
+  // ── Полотно: перетягування, масштаб, прилипання, рамка вибору ─────
   const toFrame = (ev: { clientX: number; clientY: number }) => {
     const r = cv.current!.getBoundingClientRect();
     return { x: ((ev.clientX - r.left) / r.width) * W, y: ((ev.clientY - r.top) / r.height) * H };
   };
-  const boxes = items.filter((i) => i.el && i.kind !== "grid" && !(drag && i.el === drag.id));
+  const boxOf = (id: string): Box | null => {
+    const it = items.find((i) => i.el === id);
+    return it ? { x: it.x, y: it.y, w: it.w, h: it.h } : null;
+  };
+  const shownBox = (it: MenuItem): Box => {
+    const b = { x: it.x, y: it.y, w: it.w, h: it.h };
+    if (!drag || !it.el || !drag.ids.includes(it.el)) return b;
+    if (drag.mode === "move") {
+      const st = drag.start[it.el] ?? b;
+      return { ...st, x: st.x + drag.dx, y: st.y + drag.dy };
+    }
+    return drag.rbox ?? b;
+  };
 
-  const snapMove = (b: Box, alt: boolean): { b: Box; v: number[]; h: number[] } => {
+  const snapBox = (b: Box, alt: boolean, skip: string[]): { b: Box; v: number[]; h: number[] } => {
     if (!snap || alt) return { b, v: [], h: [] };
-    const xs = [SAFE.x, SAFE.x + SAFE.w, W / 2, ...boxes.flatMap((o) => [o.x, o.x + o.w / 2, o.x + o.w])];
-    const ys = [SAFE.y, SAFE.y + SAFE.h, H / 2, ...boxes.flatMap((o) => [o.y, o.y + o.h / 2, o.y + o.h])];
+    const others = items.filter((i) => i.el && i.kind !== "grid" && !skip.includes(i.el));
+    const xs = [SAFE.x, SAFE.x + SAFE.w, W / 2, ...guides.v, ...others.flatMap((o) => [o.x, o.x + o.w / 2, o.x + o.w])];
+    const ys = [SAFE.y, SAFE.y + SAFE.h, H / 2, ...guides.h, ...others.flatMap((o) => [o.y, o.y + o.h / 2, o.y + o.h])];
     const best = (lines: number[], own: number[]) => {
       let r: { d: number; at: number } | null = null;
       for (const l of lines)
@@ -278,27 +420,55 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
       return;
     }
     if (!it.el) return;
-    setSel(it.el);
+    const id = it.el;
+    if (ev.shiftKey && mode === "move") {
+      // Shift + клік додає до вибраного або прибирає з нього.
+      setSelIds(selIds.includes(id) ? selIds.filter((x) => x !== id) : [...selIds, id]);
+      return;
+    }
+    const ids = mode === "move" && selIds.includes(id) && selIds.length > 1 ? selIds : [id];
+    if (ids.length === 1) setSel(id);
+    const start: Record<string, Box> = {};
+    for (const x of ids) {
+      const b = boxOf(x);
+      if (b) start[x] = b;
+    }
     const p = toFrame(ev);
-    const box = { x: it.x, y: it.y, w: it.w, h: it.h };
     cv.current?.setPointerCapture(ev.pointerId);
-    setDrag({ id: it.el, mode, sx: p.x, sy: p.y, box, now: box, moved: false });
+    setDrag({ ids, mode, sx: p.x, sy: p.y, start, dx: 0, dy: 0, rbox: null, moved: false });
+  };
+
+  const onDown = (ev: PointerEvent) => {
+    if (remote) return;
+    // Клік по порожньому місцю: рамка вибору (з Shift — додає до вибраного).
+    const p = toFrame(ev);
+    cv.current?.setPointerCapture(ev.pointerId);
+    setMarq({ x0: p.x, y0: p.y, x1: p.x, y1: p.y, add: ev.shiftKey });
   };
 
   const onMove = (ev: PointerEvent) => {
+    if (marq) {
+      const p = toFrame(ev);
+      setMarq({ ...marq, x1: p.x, y1: p.y });
+      return;
+    }
     if (!drag) return;
     const p = toFrame(ev);
     const dx = p.x - drag.sx;
     const dy = p.y - drag.sy;
-    const b = drag.box;
+    const moved = drag.moved || Math.abs(dx) + Math.abs(dy) > 1;
     if (drag.mode === "move") {
-      const r = snapMove({ ...b, x: b.x + dx, y: b.y + dy }, ev.altKey);
-      setGuides({ v: r.v, h: r.h });
-      setDrag({ ...drag, now: r.b, moved: drag.moved || Math.abs(dx) + Math.abs(dy) > 1 });
+      const all = union(Object.values(drag.start));
+      const r = snapBox({ ...all, x: all.x + dx, y: all.y + dy }, ev.altKey, drag.ids);
+      setSnapLines({ v: r.v, h: r.h });
+      setDrag({ ...drag, dx: r.b.x - all.x, dy: r.b.y - all.y, moved });
       return;
     }
-    const isGrid = drag.id === "grid";
-    const isBar = els.find((x) => x.id === drag.id)?.kind === "bar";
+    const id = drag.ids[0];
+    const b = drag.start[id];
+    if (!b) return;
+    const isGrid = id === "grid";
+    const isBar = els.find((x) => x.id === id)?.kind === "bar";
     const left = drag.mode === "tl" || drag.mode === "bl";
     const top = drag.mode === "tl" || drag.mode === "tr";
     let w = Math.max(10, b.w + (left ? -dx : dx));
@@ -309,47 +479,97 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
       w = b.w * k;
       h = isBar ? b.h : b.h * k;
     }
-    const now = { x: left ? b.x + b.w - w : b.x, y: top ? b.y + b.h - h : b.y, w, h };
-    setDrag({ ...drag, now, moved: true });
+    setDrag({ ...drag, rbox: { x: left ? b.x + b.w - w : b.x, y: top ? b.y + b.h - h : b.y, w, h }, moved: true });
   };
 
-  const endDrag = () => {
+  const onUp = () => {
+    if (marq) {
+      const m = marq;
+      setMarq(null);
+      const r = { x: Math.min(m.x0, m.x1), y: Math.min(m.y0, m.y1), w: Math.abs(m.x1 - m.x0), h: Math.abs(m.y1 - m.y0) };
+      if (r.w < 3 && r.h < 3) {
+        if (!m.add) setSelIds([]);
+        return;
+      }
+      const hit = items
+        .filter((i) => i.el && i.x < r.x + r.w && r.x < i.x + i.w && i.y < r.y + r.h && r.y < i.y + i.h)
+        .map((i) => i.el as string);
+      setSelIds(m.add ? [...new Set([...selIds, ...hit])] : [...new Set(hit)]);
+      return;
+    }
     if (!drag) return;
-    setGuides({ v: [], h: [] });
+    setSnapLines(NO_GUIDES);
     const d = drag;
     setDrag(null);
     if (!d.moved) return;
-    const { box: b, now: n } = d;
-    if (d.id === "grid") {
-      editDesign((x) => {
-        x.chapters.grid = { x: round(n.x), y: round(n.y), w: round(n.w), h: round(n.h) };
-        return x;
-      });
-      return;
-    }
-    editEl(d.id, (el) => {
-      if (d.mode !== "move") {
-        const k = el.kind === "bar" ? n.w / b.w : n.h / b.h;
-        el.size = round(Math.min(el.kind === "bar" ? 576 : 140, Math.max(el.kind === "bar" ? 4 : 8, el.size * k)));
-      }
-      el.x = round(anchorX(el.align, n.x, n.w));
-      el.y = round(n.y);
-    });
+    const next = applyDrag(design, screenId, d);
+    editDesign(() => next);
   };
 
   const nudge = (dx: number, dy: number) => {
-    if (!sel) return;
-    if (sel === "grid")
-      editDesign((x) => {
-        x.chapters.grid.x += dx;
-        x.chapters.grid.y += dy;
-        return x;
+    if (!selIds.length) return;
+    editDesign((d) => {
+      for (const id of selIds) {
+        const b = boxOf(id);
+        if (b) placeIn(d, screenId, id, b.x + dx, b.y + dy, b.w);
+      }
+      return d;
+    });
+  };
+
+  const alignSel = (how: AlignHow) => {
+    const bs = selIds.map((id) => ({ id, b: boxOf(id) })).filter((x): x is { id: string; b: Box } => !!x.b);
+    if (!bs.length) return;
+    const R = bs.length === 1 || alignTo === "frame" ? SAFE : union(bs.map((x) => x.b));
+    editDesign((d) => {
+      for (const { id, b } of bs) {
+        let { x, y } = b;
+        if (how === "left") x = R.x;
+        if (how === "hcenter") x = R.x + R.w / 2 - b.w / 2;
+        if (how === "right") x = R.x + R.w - b.w;
+        if (how === "top") y = R.y;
+        if (how === "vmiddle") y = R.y + R.h / 2 - b.h / 2;
+        if (how === "bottom") y = R.y + R.h - b.h;
+        placeIn(d, screenId, id, x, y, b.w);
+      }
+      return d;
+    });
+  };
+
+  // ── Напрямні: тягнути з лінійки на полотно; назад на лінійку — прибрати ─────
+  const startGuide = (axis: "v" | "h", index: number | null) => (ev: PointerEvent) => {
+    if (remote || ev.button !== 0) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    const max = axis === "v" ? W : H;
+    const calc = (p: { clientX: number; clientY: number }) => {
+      const f = toFrame(p);
+      const v = axis === "v" ? f.x : f.y;
+      return { pos: Math.round(Math.min(max, Math.max(0, v))), out: v < 0 || v > max };
+    };
+    let cur: GuideDrag = { axis, index, ...calc(ev) };
+    setGdrag(cur);
+    const move = (p: globalThis.PointerEvent) => {
+      cur = { ...cur, ...calc(p) };
+      setGdrag(cur);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setGdrag(null);
+      const before = index === null ? null : guides[axis][index];
+      if ((index === null && cur.out) || (index !== null && !cur.out && cur.pos === before)) return;
+      editDesign((d) => {
+        const g = d.guides ?? { v: [], h: [] };
+        const list = [...g[axis]];
+        if (index !== null) list.splice(index, 1);
+        if (!cur.out) list.push(cur.pos);
+        d.guides = { ...g, [axis]: list };
+        return d;
       });
-    else
-      editEl(sel, (el) => {
-        el.x = round(el.x + dx);
-        el.y = round(el.y + dy);
-      });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   };
 
   const press = (b: number) => {
@@ -388,20 +608,24 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
     }
     const step = ev.shiftKey ? 10 : 1;
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-    if (arrows[ev.key] && sel) {
+    const mod = ev.ctrlKey || ev.metaKey;
+    if (arrows[ev.key] && selIds.length) {
       ev.preventDefault();
       nudge(...arrows[ev.key]);
-    } else if ((ev.key === "Delete" || ev.key === "Backspace") && sel) {
+    } else if ((ev.key === "Delete" || ev.key === "Backspace") && selIds.length) {
       ev.preventDefault();
-      removeEl(sel);
-    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") {
+      removeEls(selIds);
+    } else if (mod && ev.key.toLowerCase() === "z") {
       ev.preventDefault();
       undoDesign();
-    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "d" && sel) {
+    } else if (mod && ev.key.toLowerCase() === "d" && sel) {
       ev.preventDefault();
       duplicate(sel);
+    } else if (mod && ev.key.toLowerCase() === "a") {
+      ev.preventDefault();
+      setSelIds(items.filter((i) => i.el && i.kind !== "grid").map((i) => i.el as string));
     } else if (ev.key === "Escape") {
-      setSel(null);
+      setSelIds([]);
     }
   };
 
@@ -440,7 +664,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
   const os = firstOf("outsideSafe");
   if (os) issues.push({ text: problemText(os), fix: () => goProblem(os), fixLabel: e.show });
   else passed.push(e.chkSafe);
-  for (const k of ["overlap", "noButtons", "tooManyButtons"] as const) {
+  for (const k of ["overlap", "noButtons", "tooManyButtons", "missingFont"] as const) {
     const p = firstOf(k);
     if (p) issues.push({ text: problemText(p), fix: () => goProblem(p), fixLabel: e.show });
   }
@@ -450,28 +674,32 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
   const lower = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
 
   // ── Розмітка ──────────────────────────────────────────
-  const tabs: { key: string; label: string; on: boolean; onClick: () => void; chevron?: boolean; dd?: boolean }[] = [
-    ...design.screens.map((sc, i) => ({
-      key: `s:${sc.id}`,
-      label: i === 0 ? e.tabMain : sc.name,
-      on: tab === `s:${sc.id}`,
-      onClick: () => go(`s:${sc.id}`),
-    })),
+  type Tab = { key: string; label: string; on: boolean; onClick: () => void; chevron?: boolean; dd?: boolean; del?: () => void };
+  const tabOf = (k: string): Tab | null => {
+    if (k === "picker") return { key: k, label: e.tabPicker, on: tab === "picker", onClick: () => go("picker") };
+    if (k === "chapters") {
+      if (!chapterVideos.length) return null;
+      const v = curChapter?.video ?? (chapterVideos.find((c) => c.video === lastVideo) ?? chapterVideos[0]).video;
+      return {
+        key: k,
+        label: e.tabChapters(labelOf(v)),
+        on: !!curChapter,
+        onClick: () => (curChapter && chapterVideos.length > 1 ? setDd(!dd) : goChapters()),
+        chevron: chapterVideos.length > 1,
+        dd: true,
+      };
+    }
+    const sc = design.screens.find((x) => `s:${x.id}` === k);
+    return sc ? { key: k, label: sc.name, on: tab === k, onClick: () => go(k), del: () => deleteScreen(sc.id) } : null;
+  };
+  const tabs: Tab[] = [
+    { key: "s:main", label: e.tabMain, on: tab === "s:main", onClick: () => go("s:main") },
+    ...order.map(tabOf).filter((x): x is Tab => !!x),
   ];
-  if (hasPicker) tabs.push({ key: "picker", label: e.tabPicker, on: tab === "picker", onClick: () => go("picker") });
-  if (chapterVideos.length) {
-    const v = curChapter?.video ?? (chapterVideos.find((c) => c.video === lastVideo) ?? chapterVideos[0]).video;
-    tabs.push({
-      key: "chapters",
-      label: e.tabChapters(labelOf(v)),
-      on: !!curChapter,
-      onClick: () => (curChapter && chapterVideos.length > 1 ? setDd(!dd) : goChapters()),
-      chevron: chapterVideos.length > 1,
-      dd: true,
-    });
-  }
 
-  const shown = (it: MenuItem): Box => (drag && it.el === drag.id ? drag.now : { x: it.x, y: it.y, w: it.w, h: it.h });
+  const ticksX = Array.from({ length: W / 10 + 1 }, (_, i) => i * 10);
+  const ticksY = Array.from({ length: H / 10 + 1 }, (_, i) => i * 10);
+  const multi = selIds.length > 1;
 
   return (
     <>
@@ -485,7 +713,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
               setRemote(!remote);
               setRsel(0);
               setSaid(null);
-              setSel(null);
+              setSelIds([]);
               cv.current?.focus();
             }}
             disabled={!app}
@@ -502,8 +730,24 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
           {s.menuOn && (
             <div className="etabs" role="tablist">
               {tabs.map((x, i) => (
-                <span key={x.key} className="etab-wrap">
-                  <button role="tab" aria-selected={x.on} className={`etab ${x.on ? "on" : ""} ${i === 0 ? "first" : ""}`} onClick={x.onClick}>
+                <span
+                  key={x.key}
+                  className={`etab-wrap ${tabDrag?.moved && tabDrag.key === x.key ? "dragging" : ""}`}
+                  ref={(el) => {
+                    if (el) tabEls.current.set(x.key, el);
+                    else tabEls.current.delete(x.key);
+                  }}
+                >
+                  <button
+                    role="tab"
+                    aria-selected={x.on}
+                    className={`etab ${x.on ? "on" : ""} ${i === 0 ? "first" : ""} ${x.del ? "del" : ""}`}
+                    onClick={() => !dragged.current && x.onClick()}
+                    onPointerDown={i === 0 ? undefined : tabDown(x.key)}
+                    onPointerMove={i === 0 ? undefined : tabMove}
+                    onPointerUp={i === 0 ? undefined : tabUp}
+                    onPointerCancel={i === 0 ? undefined : tabUp}
+                  >
                     <span>{x.label}</span>
                     {x.chevron && (
                       <svg className="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -511,6 +755,13 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                       </svg>
                     )}
                   </button>
+                  {x.del && (
+                    <button className="etab-x" aria-label={e.deleteMenu(x.label)} title={e.deleteMenu(x.label)} onClick={x.del}>
+                      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                        <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                      </svg>
+                    </button>
+                  )}
                   {x.dd && dd && (
                     <div className="dd" role="listbox">
                       {chapterVideos.map((c) => (
@@ -607,49 +858,115 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                   )}
                 </div>
 
-                <div
-                  className={`tv ed ${remote ? "remote" : ""}`}
-                  ref={cv}
-                  tabIndex={0}
-                  role="application"
-                  aria-label={remote ? e.remoteHint : e.editHint}
-                  onKeyDown={onKey}
-                  onPointerMove={onMove}
-                  onPointerUp={endDrag}
-                  onPointerCancel={endDrag}
-                  onPointerDown={() => {
-                    if (!remote) setSel(null);
-                  }}
-                >
-                  {pv?.png ? <img src={pv.png} alt="" draggable={false} /> : <span className="muted tv-note">{!app ? e.browserOnly : e.loading}</span>}
-                  {!remote && safe && <div className="safe" style={pct(SAFE)} />}
-                  {guides.v.map((x) => (
-                    <div key={`v${x}`} className="guide v" style={{ left: `${(x / W) * 100}%` }} />
-                  ))}
-                  {guides.h.map((y) => (
-                    <div key={`h${y}`} className="guide h" style={{ top: `${(y / H) * 100}%` }} />
-                  ))}
-                  {items
-                    .filter((it) => (remote ? it.button !== null : !!it.el))
-                    .map((it, i) => {
-                      const on = remote ? it.button === rsel : it.el === sel;
-                      return (
-                        <div
-                          key={`${it.el ?? "b"}-${i}`}
-                          className={`hb ${it.kind} ${on ? "sel" : ""}`}
-                          style={pct(shown(it))}
-                          title={it.label}
-                          onPointerDown={(ev) => startDrag(ev, it, "move")}
-                          onDoubleClick={() => remote && it.button !== null && press(it.button)}
-                        >
-                          {on &&
-                            !remote &&
-                            (["tl", "tr", "bl", "br"] as Corner[]).map((c) => (
-                              <i key={c} className={`h ${c}`} onPointerDown={(ev) => startDrag(ev, it, c)} />
-                            ))}
-                        </div>
-                      );
-                    })}
+                <div className="stage">
+                  <div className="corner">
+                    {!remote && (guides.v.length > 0 || guides.h.length > 0) && (
+                      <button
+                        title={e.clearGuides}
+                        aria-label={e.clearGuides}
+                        onClick={() =>
+                          editDesign((d) => {
+                            d.guides = { v: [], h: [] };
+                            return d;
+                          })
+                        }
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                  <div className="ruler top" onPointerDown={startGuide("h", null)} aria-hidden="true">
+                    {ticksX.map((x) => (
+                      <i key={x} className={x % 50 === 0 ? "big" : ""} style={{ left: `${(x / W) * 100}%` }} />
+                    ))}
+                    {ticksX
+                      .filter((x) => x % 100 === 0 && x < W)
+                      .map((x) => (
+                        <span key={x} style={{ left: `${(x / W) * 100}%` }}>
+                          {x}
+                        </span>
+                      ))}
+                  </div>
+                  <div className="ruler left" onPointerDown={startGuide("v", null)} aria-hidden="true">
+                    {ticksY.map((y) => (
+                      <i key={y} className={y % 50 === 0 ? "big" : ""} style={{ top: `${(y / H) * 100}%` }} />
+                    ))}
+                    {ticksY
+                      .filter((y) => y % 100 === 0 && y < H)
+                      .map((y) => (
+                        <span key={y} style={{ top: `${(y / H) * 100}%` }}>
+                          {y}
+                        </span>
+                      ))}
+                  </div>
+                  <div
+                    className={`tv ed ${remote ? "remote" : ""}`}
+                    ref={cv}
+                    tabIndex={0}
+                    role="application"
+                    aria-label={remote ? e.remoteHint : e.editHint}
+                    onKeyDown={onKey}
+                    onPointerDown={onDown}
+                    onPointerMove={onMove}
+                    onPointerUp={onUp}
+                    onPointerCancel={onUp}
+                  >
+                    {pv?.png ? <img src={pv.png} alt="" draggable={false} /> : <span className="muted tv-note">{!app ? e.browserOnly : e.loading}</span>}
+                    {!remote && safe && <div className="safe" style={pct(SAFE)} />}
+                    {!remote &&
+                      (["v", "h"] as const).flatMap((axis) =>
+                        guides[axis].map((at, i) =>
+                          gdrag && gdrag.axis === axis && gdrag.index === i ? null : (
+                            <div
+                              key={`${axis}${i}`}
+                              className={`uguide ${axis}`}
+                              style={axis === "v" ? { left: `${(at / W) * 100}%` } : { top: `${(at / H) * 100}%` }}
+                              onPointerDown={startGuide(axis, i)}
+                            />
+                          ),
+                        ),
+                      )}
+                    {gdrag && (
+                      <div
+                        className={`uguide ${gdrag.axis} ${gdrag.out ? "out" : ""}`}
+                        style={gdrag.axis === "v" ? { left: `${(gdrag.pos / W) * 100}%` } : { top: `${(gdrag.pos / H) * 100}%` }}
+                      />
+                    )}
+                    {snapLines.v.map((x) => (
+                      <div key={`v${x}`} className="guide v" style={{ left: `${(x / W) * 100}%` }} />
+                    ))}
+                    {snapLines.h.map((y) => (
+                      <div key={`h${y}`} className="guide h" style={{ top: `${(y / H) * 100}%` }} />
+                    ))}
+                    {items
+                      .filter((it) => (remote ? it.button !== null : !!it.el))
+                      .map((it, i) => {
+                        const on = remote ? it.button === rsel : !!it.el && selIds.includes(it.el);
+                        return (
+                          <div
+                            key={`${it.el ?? "b"}-${i}`}
+                            className={`hb ${it.kind} ${on ? (multi && !remote ? "multi" : "sel") : ""}`}
+                            style={pct(shownBox(it))}
+                            title={it.label}
+                            onPointerDown={(ev) => startDrag(ev, it, "move")}
+                            onDoubleClick={() => remote && it.button !== null && press(it.button)}
+                          >
+                            {on &&
+                              !remote &&
+                              !multi &&
+                              (["tl", "tr", "bl", "br"] as Corner[]).map((c) => (
+                                <i key={c} className={`h ${c}`} onPointerDown={(ev) => startDrag(ev, it, c)} />
+                              ))}
+                          </div>
+                        );
+                      })}
+                    {marq && (
+                      <div
+                        className="marquee"
+                        style={pct({ x: Math.min(marq.x0, marq.x1), y: Math.min(marq.y0, marq.y1), w: Math.abs(marq.x1 - marq.x0), h: Math.abs(marq.y1 - marq.y0) })}
+                      />
+                    )}
+                  </div>
                 </div>
                 {err && (
                   <div className="chk">
@@ -686,7 +1003,16 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
         </div>
 
         <section className="card props">
-          {!s.menuOn || (screen && !selEl) ? (
+          {s.menuOn && multi ? (
+            <MultiPanel
+              count={selIds.length}
+              alignTo={alignTo}
+              onAlignTo={setAlignTo}
+              onAlign={alignSel}
+              canDelete={selIds.some((id) => els.some((q) => q.id === id && !q.role))}
+              onDelete={() => removeEls(selIds)}
+            />
+          ) : !s.menuOn || (screen && !selEl) ? (
             <ScreenPanel
               design={design}
               screenId={screen?.id ?? "main"}
@@ -704,9 +1030,10 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
               videos={videos}
               chapterVideos={chapterVideos.map((c) => c.video)}
               screenId={screen?.id ?? null}
-              onEdit={(fn) => editEl(selEl.id, fn)}
+              onEdit={(fn, record) => editEl(selEl.id, fn, record)}
               onCopy={() => duplicate(selEl.id)}
-              onDelete={() => removeEl(selEl.id)}
+              onDelete={() => removeEls([selEl.id])}
+              onAlign={alignSel}
             />
           ) : tab === "picker" ? (
             <PickerPanel design={design} app={app} onBg={editBg} />
@@ -714,7 +1041,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
             curChapter &&
             videos[curChapter.video] && <ChapterPanel design={design} video={videos[curChapter.video]} app={app} onBg={editBg} />
           )}
-          {s.menuOn && selEl?.kind === "button" && <LookCard design={design} />}
+          {s.menuOn && selEl?.kind === "button" && !multi && <LookCard design={design} />}
           <button className="btn acc next" onClick={() => onGo("burn")}>
             {e.next}
           </button>
@@ -725,6 +1052,69 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
 }
 
 // ── Права панель ────────────────────────────────────────
+
+/** Значки вирівнювання: лінія, до якої притискаються два прямокутники. */
+function AlignIcon({ how }: { how: AlignHow }) {
+  const v = how === "left" || how === "hcenter" || how === "right";
+  const at = { left: 3, hcenter: 9, right: 15, top: 3, vmiddle: 9, bottom: 15 }[how];
+  const rect = (len: number, off: number) => {
+    const p = how === "left" || how === "top" ? at : how === "right" || how === "bottom" ? at - len : at - len / 2;
+    return v ? <rect x={p} y={off} width={len} height="4" rx="1" /> : <rect x={off} y={p} width="4" height={len} rx="1" />;
+  };
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="currentColor">
+      {v ? <rect x={at - 0.75} y="1" width="1.5" height="16" rx=".75" /> : <rect x="1" y={at - 0.75} width="16" height="1.5" rx=".75" />}
+      {rect(11, 4)}
+      {rect(7, 10)}
+    </svg>
+  );
+}
+
+function AlignRow({ onAlign }: { onAlign: (how: AlignHow) => void }) {
+  return (
+    <div className="aligns">
+      {(["left", "hcenter", "right", "top", "vmiddle", "bottom"] as AlignHow[]).map((h) => (
+        <button key={h} title={e.alignTip[h]} aria-label={e.alignTip[h]} onClick={() => onAlign(h)}>
+          <AlignIcon how={h} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function MultiPanel({
+  count,
+  alignTo,
+  onAlignTo,
+  onAlign,
+  canDelete,
+  onDelete,
+}: {
+  count: number;
+  alignTo: "sel" | "frame";
+  onAlignTo: (a: "sel" | "frame") => void;
+  onAlign: (how: AlignHow) => void;
+  canDelete: boolean;
+  onDelete: () => void;
+}) {
+  return (
+    <>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h2>{e.selected(count)}</h2>
+        {canDelete && (
+          <button className="btn sm" onClick={onDelete}>
+            {e.remove}
+          </button>
+        )}
+      </div>
+      <Field label={e.alignTo}>
+        <Seg<"sel" | "frame"> value={alignTo} options={["sel", "frame"]} names={{ sel: e.alignToSel, frame: e.alignToFrame }} onChange={onAlignTo} />
+      </Field>
+      <AlignRow onAlign={onAlign} />
+    </>
+  );
+}
+
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -757,6 +1147,7 @@ function ElPanel({
   onEdit,
   onCopy,
   onDelete,
+  onAlign,
 }: {
   el: El;
   boxW: number | null;
@@ -764,9 +1155,10 @@ function ElPanel({
   videos: Video[];
   chapterVideos: number[];
   screenId: string | null;
-  onEdit: (fn: (el: El) => void) => void;
+  onEdit: (fn: (el: El) => void, record?: boolean) => void;
   onCopy: () => void;
   onDelete: () => void;
+  onAlign: (how: AlignHow) => void;
 }) {
   const role = el.role;
   const fixedText = role === "title" || role === "subtitle";
@@ -827,13 +1219,7 @@ function ElPanel({
       {el.kind !== "bar" ? (
         <div className="two">
           <Field label={e.font}>
-            <select className="inp" value={el.font} onChange={(x) => onEdit((q) => void (q.font = x.target.value as El["font"]))}>
-              {FONTS.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
+            <FontField el={el} onEdit={onEdit} />
           </Field>
           <Field label={e.size}>
             <input
@@ -871,9 +1257,11 @@ function ElPanel({
               onClick={() => onEdit((q) => void (q.color = c))}
             />
           ))}
-          <label className="swb sm own" title={e.ownColor}>
-            <input type="color" value={el.color} aria-label={e.ownColor} onChange={(x) => onEdit((q) => void (q.color = x.target.value.toUpperCase()))} />
-          </label>
+          <ColorPicker
+            value={el.color}
+            on={![...TEXT_COLORS, design.highlight].some((c) => c.toUpperCase() === el.color.toUpperCase())}
+            onChange={(c, phase) => onEdit((q) => void (q.color = c), phase === "start")}
+          />
         </div>
       </div>
       {el.kind !== "bar" && (
@@ -913,19 +1301,89 @@ function ElPanel({
           />
         </Field>
       )}
+      <Field label={`${e.alignTo} ${e.alignToFrame.toLowerCase()}`}>
+        <AlignRow onAlign={onAlign} />
+      </Field>
     </>
   );
 }
 
+/** Шрифт: вбудовані, встановлені на комп'ютері або свій файл. */
+function FontField({ el, onEdit }: { el: El; onEdit: (fn: (el: El) => void, record?: boolean) => void }) {
+  const [fonts, setFonts] = useState<InstalledFont[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void listFonts().then((f) => live && setFonts(f));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const value = el.fontFile ? `file:${el.fontIndex ?? 0}:${el.fontFile}` : el.font;
+  const known = !el.fontFile || (fonts ?? []).some((f) => f.path === el.fontFile && f.index === (el.fontIndex ?? 0));
+  const choose = async (v: string) => {
+    if (v === "__file") {
+      const f = await pickFontFile();
+      if (f)
+        onEdit((q) => {
+          q.fontFile = f.path;
+          q.fontIndex = 0;
+          q.fontName = f.name;
+        });
+      return;
+    }
+    if (v.startsWith("file:")) {
+      const [, idx, ...rest] = v.split(":");
+      const path = rest.join(":");
+      const f = fonts?.find((x) => x.path === path && x.index === Number(idx));
+      onEdit((q) => {
+        q.fontFile = path;
+        q.fontIndex = Number(idx);
+        q.fontName = f?.name ?? q.fontName;
+      });
+      return;
+    }
+    onEdit((q) => {
+      q.font = v as El["font"];
+      delete q.fontFile;
+      delete q.fontIndex;
+      delete q.fontName;
+    });
+  };
+  return (
+    <select className="inp" value={value} onChange={(x) => void choose(x.target.value)}>
+      <optgroup label={e.fontBuiltIn}>
+        {FONTS.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label={e.fontInstalled}>
+        {!known && <option value={value}>{el.fontName ?? fileName(el.fontFile ?? "")}</option>}
+        {fonts === null ? (
+          <option disabled>{e.fontsLoading}</option>
+        ) : (
+          fonts.map((f) => (
+            <option key={`${f.path}:${f.index}`} value={`file:${f.index}:${f.path}`}>
+              {f.name}
+            </option>
+          ))
+        )}
+      </optgroup>
+      <option value="__file">{e.fontFile}</option>
+    </select>
+  );
+}
+
 function LookCard({ design }: { design: MenuDesign }) {
-  const setHighlight = (c: string) =>
+  const setHighlight = (c: string, record = true) =>
     editDesign((d) => {
       // Смужки кольору підсвітки змінюють колір разом із нею.
       for (const list of [...d.screens.map((x) => x.elements), d.chapters.elements])
         for (const el of list) if (el.kind === "bar" && el.color.toUpperCase() === d.highlight.toUpperCase()) el.color = c;
       d.highlight = c;
       return d;
-    });
+    }, record);
   return (
     <div className="lookcard">
       <h2>{e.look}</h2>
@@ -952,6 +1410,11 @@ function LookCard({ design }: { design: MenuDesign }) {
               onClick={() => setHighlight(c)}
             />
           ))}
+          <ColorPicker
+            value={design.highlight}
+            on={!HIGHLIGHTS.includes(design.highlight)}
+            onChange={(c, phase) => setHighlight(c, phase === "start")}
+          />
           <span className="muted hl-hint">{e.highlightAll}</span>
         </div>
       </div>
@@ -959,7 +1422,9 @@ function LookCard({ design }: { design: MenuDesign }) {
   );
 }
 
-function BgField({ bg, app, onBg, screen }: { bg: Bg; app: boolean; onBg: (fn: (b: Bg) => void) => void; screen: string | null }) {
+type OnBg = (fn: (b: Bg) => void, record?: boolean) => void;
+
+function BgField({ bg, app, onBg, screen }: { bg: Bg; app: boolean; onBg: OnBg; screen: string | null }) {
   return (
     <div className="field">
       <span className="flabel">{e.background}</span>
@@ -967,19 +1432,30 @@ function BgField({ bg, app, onBg, screen }: { bg: Bg; app: boolean; onBg: (fn: (
         {PRESETS.map((p) => (
           <button
             key={p}
-            className={`swb ${!bg.picture && bg.preset === p ? "on" : ""}`}
+            className={`swb ${!bg.picture && !bg.color && bg.preset === p ? "on" : ""}`}
             style={{ background: PRESET_CSS[p] }}
             title={e.presets[p]}
             aria-label={e.presets[p]}
-            aria-pressed={!bg.picture && bg.preset === p}
+            aria-pressed={!bg.picture && !bg.color && bg.preset === p}
             onClick={() =>
               onBg((b) => {
                 b.preset = p;
                 b.picture = null;
+                b.color = null;
               })
             }
           />
         ))}
+        <ColorPicker
+          value={bg.color ?? "#1A1A1E"}
+          on={!bg.picture && !!bg.color}
+          onChange={(c, phase) =>
+            onBg((b) => {
+              b.color = c;
+              b.picture = null;
+            }, phase === "start")
+          }
+        />
         <button className={`btn sm pic ${bg.picture ? "on" : ""}`} onClick={() => void pickMenuPicture(screen)} disabled={!app}>
           {e.picture}
         </button>
@@ -996,7 +1472,17 @@ function BgField({ bg, app, onBg, screen }: { bg: Bg; app: boolean; onBg: (fn: (
       )}
       <label className="row slider">
         <span className="muted">{e.dim}</span>
-        <input type="range" min={0} max={80} step={5} value={bg.dim} onChange={(x) => onBg((b) => void (b.dim = Number(x.target.value)))} />
+        <input
+          type="range"
+          min={0}
+          max={80}
+          step={1}
+          value={bg.dim}
+          style={{ "--p": `${(bg.dim / 80) * 100}%` } as CSSProperties}
+          onPointerDown={() => onBg(() => {}, true)}
+          onKeyDown={() => onBg(() => {}, true)}
+          onChange={(x) => onBg((b) => void (b.dim = Number(x.target.value)), false)}
+        />
         <span className="mono muted">{bg.dim}%</span>
       </label>
     </div>
@@ -1017,7 +1503,7 @@ function ScreenPanel({
   menuOn: boolean;
   after: "menu" | "next";
   app: boolean;
-  onBg: (fn: (b: Bg) => void) => void;
+  onBg: OnBg;
   onDelete: (id: string) => void;
 }) {
   const sc = design.screens.find((x) => x.id === screenId) ?? design.screens[0];
@@ -1064,7 +1550,7 @@ function ScreenPanel({
             />
           </Field>
           {main && (
-            <label className="row" style={{ gap: 10 }}>
+            <label className="check-row">
               <input type="checkbox" checked={design.chapterMenus} onChange={(x) => editDesign((d) => ({ ...d, chapterMenus: x.target.checked }))} />
               <span>
                 {e.chapterMenusOn} <span className="muted">· {e.chapterMenusHint}</span>
@@ -1082,7 +1568,7 @@ function ScreenPanel({
   );
 }
 
-function PickerPanel({ design, app, onBg }: { design: MenuDesign; app: boolean; onBg: (fn: (b: Bg) => void) => void }) {
+function PickerPanel({ design, app, onBg }: { design: MenuDesign; app: boolean; onBg: OnBg }) {
   return (
     <>
       <h2>{e.tabPicker}</h2>
@@ -1100,7 +1586,7 @@ function PickerPanel({ design, app, onBg }: { design: MenuDesign; app: boolean; 
   );
 }
 
-function ChapterPanel({ design, video, app, onBg }: { design: MenuDesign; video: Video; app: boolean; onBg: (fn: (b: Bg) => void) => void }) {
+function ChapterPanel({ design, video, app, onBg }: { design: MenuDesign; video: Video; app: boolean; onBg: OnBg }) {
   const marks = videoMarks(video);
   const names = video.chapterNames ?? [];
   const [bad, setBad] = useState<number | null>(null);

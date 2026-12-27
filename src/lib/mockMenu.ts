@@ -18,7 +18,9 @@ const FONT: Record<string, string> = {
   serif: '700 {s}px "Liberation Serif", "Times New Roman", serif',
   mono: '700 {s}px "DejaVu Sans Mono", Consolas, monospace',
 };
-const fontCss = (f: string, s: number) => (FONT[f] ?? FONT.manrope).replace("{s}", String(s));
+// "fam:<назва>" — свій шрифт (встановлений у системі або доданий файлом), шукається за назвою.
+const fontCss = (f: string, s: number) =>
+  f.startsWith("fam:") ? `${s}px "${f.slice(4)}", "Manrope Variable", Manrope, sans-serif` : (FONT[f] ?? FONT.manrope).replace("{s}", String(s));
 
 let ctx: CanvasRenderingContext2D | null = null;
 function c2d() {
@@ -53,6 +55,8 @@ const plateH = (s: number) => (s * 44) / 26;
 const iconW = (i: string, s: number) => (i === "play" ? s * 1.15 : i === "left" || i === "right" ? s * 1.02 : 0);
 
 function place(el: RustEl, text: string): Item {
+  const font = el.fontFile ? `fam:${el.fontName ?? "Manrope"}` : el.font;
+  el = { ...el, font: font as RustEl["font"] };
   const size = Math.min(160, Math.max(6, el.size));
   const t = el.kind === "bar" ? "" : text.trim();
   const tw = measure(el.font, size, el.spacing, t);
@@ -149,11 +153,14 @@ function thumbGrid(
       ls = Math.min(22, Math.max(11, (tw / 144) * 16));
     }
   const ch_ = th + ls * 1.75;
-  const gx = cols > 1 ? (r.w - tw * cols) / (cols - 1) : 0;
-  const gy = rows > 1 ? (r.h - ch_ * rows) / (rows - 1) : 0;
+  // Як у Rust: кадри купкою посередині рамки, проміжки не ширші за 28 / 18.
+  const gx = cols > 1 ? Math.min(28, Math.max(0, (r.w - tw * cols) / (cols - 1))) : 0;
+  const gy = rows > 1 ? Math.min(18, Math.max(0, (r.h - ch_ * rows) / (rows - 1))) : 0;
+  const x0 = r.x + Math.max(0, (r.w - (tw * cols + gx * (cols - 1))) / 2);
+  const y0 = r.y + Math.max(0, (r.h - (ch_ * rows + gy * (rows - 1))) / 2);
   return ch.map(([i, c], k) => {
-    const x = r.x + (k % cols) * (tw + gx);
-    const y = r.y + Math.floor(k / cols) * (ch_ + gy);
+    const x = x0 + (k % cols) * (tw + gx);
+    const y = y0 + Math.floor(k / cols) * (ch_ + gy);
     const time = hms(c.at);
     const ttw = measure("manrope", ls, 0, time);
     const label = names && c.name.trim() ? c.name.trim() : `Chapter ${i + 1}`;
@@ -435,6 +442,10 @@ function draw(page: Page, buttons: Item[], doc: Doc, selected: number | null, pr
     g.beginPath();
     g.arc(610, 300, 105, 0, Math.PI * 2);
     g.stroke();
+  }
+  if (!page.bg.picture && page.bg.color) {
+    g.fillStyle = page.bg.color;
+    g.fillRect(0, 0, W, H);
   }
   if (page.bg.picture) {
     const img = pictures.get(page.bg.picture);

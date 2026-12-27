@@ -18,7 +18,7 @@
   --rs: 10px;
   --font: "Manrope Variable", "Manrope", system-ui, sans-serif;
   --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
-  --glow: 0 0 24px rgba(174, 255, 0, 0.28);
+  --glow: 0 0 14px rgba(174, 255, 0, 0.14);
   color-scheme: dark;
 }
 

@@ -12,6 +12,8 @@ pub enum ProblemKind {
     Overlap,
     NoButtons,
     TooManyButtons,
+    /// Свій шрифт не знайдено — показано Manrope (не заважає записати диск).
+    MissingFont,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -44,6 +46,9 @@ pub fn check(pages: &[Page]) -> Vec<Problem> {
         for it in &p.items {
             if it.kind == ItemKind::Grid {
                 continue;
+            }
+            if it.missing_font {
+                add(ProblemKind::MissingFont, it.el.clone(), &it.label, false);
             }
             if it.button.is_some() && it.target.is_none() {
                 add(ProblemKind::NoAction, it.el.clone(), &it.label, true);

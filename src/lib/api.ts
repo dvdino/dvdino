@@ -34,13 +34,14 @@ export type MenuItem = {
   label: string;
   button: number | null;
   target: Target | null;
+  missingFont?: boolean;
 };
 export type PageKind =
   | { type: "screen"; screen: number }
   | { type: "picker" }
   | { type: "chapters"; video: number; page: number; pages: number };
 export type MenuPage = { key: string; name: string; kind: PageKind; items: MenuItem[]; buttons: number[]; nav: [number, number, number, number][] };
-export type ProblemKind = "noAction" | "outsideSafe" | "overlap" | "noButtons" | "tooManyButtons";
+export type ProblemKind = "noAction" | "outsideSafe" | "overlap" | "noButtons" | "tooManyButtons" | "missingFont";
 export type Problem = { kind: ProblemKind; page: string; pageName: string; el: string | null; label: string; blocks: boolean };
 export type MenuPreview = {
   png: string;
@@ -154,6 +155,29 @@ export async function menuPreview(menu: MenuRequest, page: string, selected: num
     return mockPreview(menu.doc, page, selected, pressed);
   }
   return invoke<MenuPreview>("menu_preview", { menu, page, selected, pressed });
+}
+
+/** Шрифт, встановлений на комп'ютері (src-tauri/menu/src/fonts.rs). */
+export type InstalledFont = { name: string; family: string; path: string; index: number };
+
+let fontsCache: Promise<InstalledFont[]> | null = null;
+/** Шрифти на комп'ютері. Список читається один раз (це кілька секунд на Windows). */
+export function listFonts(): Promise<InstalledFont[]> {
+  if (!fontsCache) {
+    fontsCache =
+      MOCK || !isTauri()
+        ? // У браузері — шрифти, які зазвичай є в системі; browser: означає «шукати за назвою».
+          Promise.resolve(
+            ["Arial", "Arial Black", "Comic Sans MS", "Courier New", "Georgia", "Impact", "Times New Roman", "Trebuchet MS", "Verdana"].map((n) => ({
+              name: n,
+              family: n,
+              path: `browser:${n}`,
+              index: 0,
+            })),
+          )
+        : invoke<InstalledFont[]>("list_fonts").catch(() => []);
+  }
+  return fontsCache;
 }
 
 export async function probeVideos(paths: string[]): Promise<ProbeResult[]> {

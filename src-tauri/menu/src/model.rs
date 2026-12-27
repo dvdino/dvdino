@@ -147,6 +147,11 @@ pub struct El {
     /// Додатковий проміжок між літерами, пікселі.
     #[serde(default)]
     pub spacing: f32,
+    /// Свій шрифт: файл на диску (замість вбудованого `font`) і номер шрифту у файлі .ttc.
+    #[serde(default)]
+    pub font_file: Option<String>,
+    #[serde(default)]
+    pub font_index: u32,
 }
 
 fn white() -> String {
@@ -164,6 +169,9 @@ pub struct Background {
     /// Затемнення поверх фону, 0–80 %.
     #[serde(default)]
     pub dim: u8,
+    /// Свій суцільний колір фону ("#RRGGBB") замість готового; фото важливіше.
+    #[serde(default)]
+    pub color: Option<String>,
 }
 
 /// Один екран меню (головне меню чи додаткове).

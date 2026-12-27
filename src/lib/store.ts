@@ -185,9 +185,13 @@ export const videoLabel = (v: Video) => v.label ?? stripExt(v.name);
 export const menuTitle = (s: State) => s.menuTitle ?? (s.name.trim() || t.untitled);
 
 /** Задум меню: збережений або зроблений із налаштувань простого меню (етап 3). */
+// Задум за замовчуванням тримаємо, доки не змінилися налаштування, з яких його зроблено:
+// інакше в кожного малювання були б нові id елементів (і вибір чи перетягування губилися б).
+let lastDefault: { key: string; design: MenuDesign } | null = null;
+
 export function menuDesign(s: State): MenuDesign {
   if (s.menuDesign) return s.menuDesign;
-  return defaultDesign({
+  const input = {
     title: menuTitle(s),
     playAll: s.menuPlayAll,
     perVideo: s.menuPerVideo,
@@ -195,7 +199,10 @@ export function menuDesign(s: State): MenuDesign {
     picture: s.menuPicture,
     highlight: s.menuHighlight,
     videos: readyVideos(s).map((v) => ({ id: v.id, label: videoLabel(v), chapters: v.marks?.length ?? v.chapters })),
-  });
+  };
+  const key = JSON.stringify(input);
+  if (lastDefault?.key !== key) lastDefault = { key, design: defaultDesign(input) };
+  return lastDefault.design;
 }
 
 /** Меню для збірки і перегляду; null — диск без меню. */

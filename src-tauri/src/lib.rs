@@ -91,6 +91,31 @@ async fn menu_preview(
         .map_err(|e| e.to_string())?
 }
 
+/// Шрифти, встановлені на комп'ютері (для своїх шрифтів у меню).
+#[tauri::command]
+async fn list_fonts() -> Vec<dvdino_menu::InstalledFont> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+        if cfg!(windows) {
+            dirs.push(std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts"));
+            if let Ok(l) = std::env::var("LOCALAPPDATA") {
+                dirs.push(std::path::PathBuf::from(l).join("Microsoft\\Windows\\Fonts"));
+            }
+        } else {
+            dirs.push("/usr/share/fonts".into());
+            dirs.push("/usr/local/share/fonts".into());
+            if let Ok(h) = std::env::var("HOME") {
+                dirs.push(std::path::PathBuf::from(&h).join(".local/share/fonts"));
+                dirs.push(std::path::PathBuf::from(h).join(".fonts"));
+            }
+        }
+        let refs: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
+        dvdino_menu::installed_fonts(&refs)
+    })
+    .await
+    .unwrap_or_default()
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DriveInfo {
@@ -204,6 +229,7 @@ pub fn run() {
             probe_videos,
             plan_disc,
             menu_preview,
+            list_fonts,
             list_drives,
             start_build,
             cancel_build

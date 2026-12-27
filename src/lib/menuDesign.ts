@@ -36,9 +36,15 @@ export type El = {
   action: Act;
   icon: Icon;
   spacing: number;
+  /** Свій шрифт: файл (або встановлений у системі) замість вбудованого `font`. */
+  fontFile?: string;
+  fontIndex?: number;
+  /** Назва свого шрифту для списку. */
+  fontName?: string;
 };
 
-export type Bg = { preset: MenuPreset; picture: string | null; dim: number };
+/** Фон: готовий (`preset`), свій суцільний колір (`color`) або фото (важливіше за все). */
+export type Bg = { preset: MenuPreset; picture: string | null; dim: number; color?: string | null };
 export type Screen = { id: string; name: string; bg: Bg; elements: El[] };
 export type GridRect = { x: number; y: number; w: number; h: number };
 export type ChapterTpl = {
@@ -58,6 +64,10 @@ export type MenuDesign = {
   chapterMenus: boolean;
   look: Look;
   highlight: string;
+  /** Порядок вкладок після «Main menu»: "picker", "chapters", "s:<id>". */
+  tabOrder?: string[];
+  /** Напрямні на полотні (координати кадру 720×540). */
+  guides?: { v: number[]; h: number[] };
 };
 
 /** Те, що йде в Rust (тип Doc у src-tauri/menu/src/model.rs). */

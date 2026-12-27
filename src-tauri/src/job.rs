@@ -520,6 +520,7 @@ fn problem_text(p: &dvdino_menu::Problem) -> String {
         NoButtons => "there are no buttons".to_string(),
         TooManyButtons => format!("too many buttons ({})", p.label),
         OutsideSafe => format!("“{}” is outside the safe zone", p.label),
+        MissingFont => format!("the font for “{}” wasn't found", p.label),
     };
     format!("{what} in “{}”", p.page_name)
 }

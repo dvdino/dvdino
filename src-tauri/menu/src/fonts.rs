@@ -2,7 +2,9 @@
 
 use crate::model::FontId;
 use ab_glyph::{Font, FontRef, OutlineCurve};
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::path::Path as FsPath;
+use std::sync::{Mutex, OnceLock};
 use tiny_skia::{Path, PathBuilder};
 
 const MANROPE_XBOLD: &[u8] = include_bytes!("../fonts/Manrope-ExtraBold.ttf");
@@ -22,7 +24,11 @@ pub struct Face {
 
 impl Face {
     fn new(data: &'static [u8]) -> Face {
-        let font = FontRef::try_from_slice(data).expect("вбудований шрифт");
+        Face::parse(data, 0).expect("вбудований шрифт")
+    }
+
+    fn parse(data: &'static [u8], index: u32) -> Option<Face> {
+        let font = FontRef::try_from_slice_and_index(data, index).ok()?;
         let units = font.units_per_em().unwrap_or(1000.0);
         // Висота «H»: найвища точка контуру літери.
         let top = |c: &OutlineCurve| match c {
@@ -35,7 +41,7 @@ impl Face {
             .map(|o| o.curves.iter().map(top).fold(0.0_f32, f32::max) / units)
             .filter(|c| *c > 0.3)
             .unwrap_or(0.72);
-        Face { ascent: font.ascent_unscaled() / units, descent: font.descent_unscaled() / units, cap, units, font }
+        Some(Face { ascent: font.ascent_unscaled() / units, descent: font.descent_unscaled() / units, cap, units, font })
     }
 
     /// Ширина рядка в пікселях.
@@ -131,6 +137,90 @@ pub fn face(id: FontId) -> &'static Face {
     }
 }
 
+type Loaded = HashMap<(String, u32), Option<&'static Face>>;
+static LOADED: Mutex<Option<Loaded>> = Mutex::new(None);
+
+/// Шрифт із файлу (свій або встановлений у системі). Завантажується один раз і лишається
+/// в памʼяті до кінця роботи. `None` — файлу немає або це не шрифт.
+pub fn file_face(path: &str, index: u32) -> Option<&'static Face> {
+    let mut g = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(HashMap::new);
+    *m.entry((path.to_string(), index)).or_insert_with(|| {
+        let data: &'static [u8] = Box::leak(std::fs::read(path).ok()?.into_boxed_slice());
+        Face::parse(data, index).map(|f| &*Box::leak(Box::new(f)))
+    })
+}
+
+/// Шрифт для елемента: свій файл, якщо він є, інакше вбудований. Друге значення — `true`,
+/// якщо свій файл не вдалося відкрити (тоді показуємо Manrope і попереджаємо).
+pub fn resolve(id: FontId, file: Option<&str>, index: u32) -> (&'static Face, bool) {
+    match file.filter(|f| !f.is_empty()) {
+        None => (face(id), false),
+        Some(f) => match file_face(f, index) {
+            Some(face) => (face, false),
+            None => (face(FontId::Manrope), true),
+        },
+    }
+}
+
+/// Шрифт, встановлений у системі.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledFont {
+    /// Повна назва, напр. «Arial Bold».
+    pub name: String,
+    pub family: String,
+    pub path: String,
+    pub index: u32,
+}
+
+/// Шрифти з папок (на Windows — C:\Windows\Fonts і папка шрифтів користувача), за назвою.
+pub fn installed_fonts(dirs: &[&FsPath]) -> Vec<InstalledFont> {
+    let mut out: Vec<InstalledFont> = Vec::new();
+    // Обходимо папки і вкладені папки (на Linux шрифти лежать глибше), не глибше 4 рівнів.
+    let mut files = Vec::new();
+    let mut stack: Vec<(std::path::PathBuf, u8)> = dirs.iter().map(|d| (d.to_path_buf(), 0)).collect();
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if depth < 4 {
+                    stack.push((p, depth + 1));
+                }
+            } else {
+                files.push(p);
+            }
+        }
+    }
+    {
+        for p in files {
+            let ext = p.extension().and_then(|x| x.to_str()).map(|x| x.to_ascii_lowercase()).unwrap_or_default();
+            if !matches!(ext.as_str(), "ttf" | "otf" | "ttc" | "otc") {
+                continue;
+            }
+            let Ok(data) = std::fs::read(&p) else { continue };
+            let n = ttf_parser::fonts_in_collection(&data).unwrap_or(1);
+            for index in 0..n {
+                let Ok(f) = ttf_parser::Face::parse(&data, index) else { continue };
+                let name_of = |id: u16| {
+                    f.names().into_iter().filter(|n| n.name_id == id && n.is_unicode()).find_map(|n| n.to_string())
+                };
+                let family = name_of(ttf_parser::name_id::TYPOGRAPHIC_FAMILY).or_else(|| name_of(ttf_parser::name_id::FAMILY));
+                let full = name_of(ttf_parser::name_id::FULL_NAME);
+                if let (Some(family), Some(name)) = (family, full.or_else(|| name_of(ttf_parser::name_id::FAMILY))) {
+                    if name.starts_with('.') || out.iter().any(|o| o.name == name) {
+                        continue;
+                    }
+                    out.push(InstalledFont { name, family, path: p.to_string_lossy().into_owned(), index });
+                }
+            }
+        }
+    }
+    out.sort_by_key(|a| a.name.to_lowercase());
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +236,19 @@ mod tests {
             assert!(f.width(20.0, 0.0, "Hello") > 30.0);
             assert!(f.path(20.0, 0.0, 0.0, 20.0, "Їж").is_some());
         }
+    }
+
+    #[test]
+    fn font_from_file_and_missing_file() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fonts");
+        let path = format!("{dir}/Inter-Bold.otf");
+        let (f, missing) = resolve(FontId::Manrope, Some(&path), 0);
+        assert!(!missing && f.has('Ї') && f.width(20.0, 0.0, "Hi") > 10.0);
+        let (f, missing) = resolve(FontId::Serif, Some("/no/such/font.ttf"), 0);
+        assert!(missing && std::ptr::eq(f, face(FontId::Manrope)));
+        let list = installed_fonts(&[FsPath::new(dir)]);
+        assert!(list.iter().any(|x| x.family == "Inter" && x.path.ends_with("Inter-Bold.otf")), "{list:?}");
+        assert!(list.iter().any(|x| x.family.starts_with("Manrope")));
     }
 
     #[test]
