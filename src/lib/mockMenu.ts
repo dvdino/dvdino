@@ -166,6 +166,8 @@ function thumbGrid(t: Doc["chapters"], per: number, cellsIn: Cell[], slots: (Doc
         ? [r.x + slot.x, r.y + slot.y, slot.w, slot.w * 0.75, lsOf(slot.w)]
         : [x0 + (k % cols) * (tw + gx), y0 + Math.floor(k / cols) * (ch_ + gy), tw, th, ls];
     const rw = c.right ? measure("manrope", l, 0, c.right) : 0;
+    // Без часу праворуч (лише назва) підпис стоїть по центру під кадром.
+    const textX = c.right ? x : x + Math.max(0, w - measure("manrope", l, 0, c.label)) / 2;
     return {
       el: `${id}:${k}`,
       role: null,
@@ -181,13 +183,41 @@ function thumbGrid(t: Doc["chapters"], per: number, cellsIn: Cell[], slots: (Doc
       size: l,
       spacing: 0,
       color: "#FFFFFF",
-      textX: x,
+      textX,
       baseline: y + h + l * 1.45 + pad,
       icon: "none",
       right: c.right ? { s: c.right, x: x + w - rw } : undefined,
       thumb: { video: c.video, at: c.at, x, y, w, h, frame, picture: c.picture },
     } as Item;
   });
+}
+
+// Як у Rust (picture_video / picture_button): кнопка відео як кадр-превʼю з підписом під ним.
+function pictureVideo(doc: Doc, e: RustEl): number | null {
+  if (e.kind !== "button" || !e.picture) return null;
+  const v = e.action.type === "play" ? e.action.video : e.action.type === "chapters" ? e.action.video : null;
+  return v !== null && v < doc.videos.length ? v : null;
+}
+function pictureButton(e: RustEl, vr: Doc["videos"][number], v: number): Item {
+  const it = place(e, e.text);
+  const tw = e.pictureW && e.pictureW >= 40 ? Math.min(W, e.pictureW) : 180;
+  const th = tw * 0.75;
+  const x = e.align === "center" ? e.x - tw / 2 : e.align === "right" ? e.x - tw : e.x;
+  const frame = e.frame === "oval" ? "circle" : (e.frame ?? "rounded");
+  const pad = frame === "photo" ? 5 : 0;
+  const lw = measure(it.font, it.size, it.spacing, it.label);
+  return {
+    ...it,
+    kind: "thumb",
+    icon: "none",
+    x: x - 6 - pad,
+    y: e.y - 6 - pad,
+    w: tw + 12 + 2 * pad,
+    h: th + (it.label ? it.size * 1.75 : 0) + 8 + 2 * pad,
+    textX: x + (tw - lw) / 2,
+    baseline: e.y + th + pad + it.size * 1.45,
+    thumb: { video: v, at: vr.thumbAt ?? thumbTime(vr.duration * 0.1, vr.duration), x, y: e.y, w: tw, h: th, frame, picture: vr.picture || null },
+  } as Item;
 }
 
 function expand(doc: Doc): Page[] {
@@ -233,7 +263,7 @@ function expand(doc: Doc): Page[] {
       kind: { type: "screen", screen: si },
       bg: s.bg,
       items: s.elements.map((e) => ({
-        ...place(e, e.text),
+        ...(pictureVideo(doc, e) !== null ? pictureButton(e, doc.videos[pictureVideo(doc, e)!], pictureVideo(doc, e)!) : place(e, e.text)),
         target: e.kind === "button" ? resolve(e.action, si === 0) : null,
       })),
     }),
@@ -405,9 +435,9 @@ const THUMBS = [
 
 function framePath(g: CanvasRenderingContext2D, frame: string, x: number, y: number, w: number, h: number, grow: number) {
   [x, y, w, h] = [x - grow, y - grow, w + 2 * grow, h + 2 * grow];
-  if (frame === "oval") {
+  if (frame === "circle" || frame === "oval") {
     g.beginPath();
-    g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+    g.arc(x + w / 2, y + h / 2, Math.max(2, Math.min(w, h)) / 2, 0, Math.PI * 2);
   } else rr(g, x, y, w, h, frame === "square" ? (grow ? 2 : 0) : frame === "photo" ? 2 + grow * 0.4 : 6 + grow);
 }
 

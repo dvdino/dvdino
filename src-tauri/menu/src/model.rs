@@ -152,6 +152,16 @@ pub struct El {
     pub font_file: Option<String>,
     #[serde(default)]
     pub font_index: u32,
+    /// Кнопка відео як кадр-превʼю з підписом під ним (лише для кнопок «грати відео» чи
+    /// «глави відео»); інакше — звичайна текстова кнопка.
+    #[serde(default)]
+    pub picture: bool,
+    /// Ширина кадру-превʼю, пікселі (висота — 3/4 від неї); 0 — 180.
+    #[serde(default)]
+    pub picture_w: f32,
+    /// Рамка кадру-превʼю.
+    #[serde(default)]
+    pub frame: Frame,
 }
 
 fn white() -> String {
@@ -243,7 +253,9 @@ pub enum Frame {
     #[default]
     Rounded,
     Square,
-    Oval,
+    /// Коло посередині кадру (у старих проєктах — «oval»).
+    #[serde(alias = "oval")]
+    Circle,
     /// Біла облямівка, як у фотокартки.
     Photo,
 }

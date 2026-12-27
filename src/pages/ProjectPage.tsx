@@ -5,6 +5,8 @@ import { chapterEvery, fmtDur, fmtGb, fmtNum, readyVideos, update, useStore } fr
 import type { View } from "../components/Sidebar";
 import { Status } from "../components/Status";
 import { CapacityBar } from "../components/CapacityBar";
+import { NumField } from "../components/NumField";
+import { XIcon } from "../components/XIcon";
 
 const p = t.pages.project;
 
@@ -55,22 +57,21 @@ export function ProjectPage({ onGo, dragOver }: { onGo: (v: View) => void; dragO
                   ) : (
                     <div className="muted row" style={{ gap: 6 }}>
                       {p.chapters}
-                      <input
-                        className="inp mono"
-                        style={{ width: 64, minHeight: 30, fontSize: 14 }}
-                        type="number"
+                      <NumField
+                        className="sm"
+                        style={{ width: 72 }}
                         min={1}
                         max={99}
                         value={v.chapters}
-                        aria-label={p.chaptersLabel}
-                        onChange={(e) => setChapters(v.id, Number(e.target.value))}
+                        label={p.chaptersLabel}
+                        onChange={(n) => setChapters(v.id, n)}
                       />
                       · {p.every(chapterEvery(v))}
                     </div>
                   )}
                 </div>
-                <button className="btn sm" onClick={() => removeVideo(v.id)} aria-label={p.remove(v.name)} disabled={v.loading}>
-                  ✕
+                <button className="btn sm icon" onClick={() => removeVideo(v.id)} aria-label={p.remove(v.name)} disabled={v.loading}>
+                  <XIcon />
                 </button>
               </div>
             ))}

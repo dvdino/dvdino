@@ -7,6 +7,7 @@ import { problemText } from "./menuText";
 import type { View } from "../components/Sidebar";
 import { Status } from "../components/Status";
 import { CapacityBar } from "../components/CapacityBar";
+import { Select } from "../components/Select";
 
 const b = t.pages.burn;
 const FIRE = ["#5A0F0A", "#8E1A10", "#C92A18", "#FF4A2E", "#FF8A2E", "#FFE436"];
@@ -247,19 +248,13 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
                 <div className="muted">{b.noDrives}</div>
               ) : (
                 <>
-                  <select
-                    className="inp"
-                    aria-label={b.driveLabel}
+                  <Select
+                    label={b.driveLabel}
                     value={s.driveId ?? ""}
-                    onChange={(e) => update({ driveId: e.target.value })}
+                    onChange={(v) => update({ driveId: v })}
                     disabled={running}
-                  >
-                    {s.drives.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {[d.letter, d.name].filter(Boolean).join(" — ")}
-                      </option>
-                    ))}
-                  </select>
+                    groups={[{ options: s.drives.map((d) => ({ value: d.id, label: [d.letter, d.name].filter(Boolean).join(" — ") })) }]}
+                  />
                   {drive && (
                     <div className="chk">
                       <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
@@ -290,11 +285,11 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
                   )}
                 </>
               )}
-              <label className="row">
+              <label className="check-row">
                 <input type="checkbox" checked={s.verify} onChange={(e) => update({ verify: e.target.checked })} disabled={running} />
                 {b.verify}
               </label>
-              <label className="row">
+              <label className="check-row">
                 <input type="checkbox" checked={s.alsoIso} onChange={(e) => update({ alsoIso: e.target.checked })} disabled={running} />
                 {b.alsoIso}
               </label>

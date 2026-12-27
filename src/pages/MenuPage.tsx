@@ -46,7 +46,10 @@ import {
 import type { View } from "../components/Sidebar";
 import { Status } from "../components/Status";
 import { ColorPicker } from "../components/ColorPicker";
+import { NumField } from "../components/NumField";
+import { Select } from "../components/Select";
 import { problemText } from "./menuText";
+import { XIcon } from "../components/XIcon";
 
 const e = t.pages.editor;
 
@@ -124,6 +127,27 @@ function listIn(d: MenuDesign, screenId: string | null): El[] {
 }
 
 /** Ставить елемент (або рамку сітки) так, щоб його лівий верхній кут був у (x, y). */
+/** Кнопка показується кадром-превʼю: її рамка на полотні ширша за кадр на 6 px (і на 5 px облямівки фото). */
+function picMargin(el: El): number | null {
+  const v = el.action.type === "play" ? el.action.video : el.action.type === "chapters" ? el.action.video : null;
+  if (el.kind !== "button" || !el.picture || !v) return null;
+  return 6 + (el.frame === "photo" ? 5 : 0);
+}
+
+// Значки інструментів: коли панель вузька, підписи ховаються, а значки лишаються (підпис — у підказці).
+const ico = (d: string) => (
+  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+    <path d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+const TOOL_ICONS = {
+  text: ico("M3 3.5h10M8 3.5v9.5M6 13h4"),
+  button: ico("M4.5 4h7a3 3 0 0 1 0 8h-7a3 3 0 0 1 0-8ZM8 6v4M6 8h4"),
+  undo: ico("M5.5 3.5 3 6l2.5 2.5M3 6h6.5a3.5 3.5 0 0 1 0 7H6"),
+  snap: ico("M4 3v5a4 4 0 0 0 8 0V3M4 3h2.6v5a1.4 1.4 0 0 0 2.8 0V3H12M4 5.5h2.6M9.4 5.5H12"),
+  safe: ico("M2.5 4.5v-2h2M11.5 2.5h2v2M13.5 11.5v2h-2M4.5 13.5h-2v-2M5.5 5.5h5v5h-5z"),
+};
+
 function placeIn(d: MenuDesign, screenId: string | null, id: string, x: number, y: number, w: number) {
   if (id.startsWith("slot:") || id.startsWith("pslot:")) {
     // Кадр глави чи відео: місце й ширина кадру відносно сітки (рамка кнопки ширша на 6 px з боків).
@@ -145,6 +169,12 @@ function placeIn(d: MenuDesign, screenId: string | null, id: string, x: number, 
   }
   const el = listIn(d, screenId).find((q) => q.id === id);
   if (!el) return;
+  const m = picMargin(el);
+  if (m !== null) {
+    el.x = round(anchorX(el.align, x + m, w - 2 * m));
+    el.y = round(y + m);
+    return;
+  }
   el.x = round(anchorX(el.align, x, w));
   el.y = round(y);
 }
@@ -173,6 +203,15 @@ function applyDrag(design: MenuDesign, screenId: string | null, d: Drag): MenuDe
   }
   const el = listIn(out, screenId).find((q) => q.id === id);
   if (!el) return out;
+  const m = picMargin(el);
+  if (m !== null) {
+    // Кадр-превʼю: міняється ширина кадру, підпис лишається свого розміру.
+    const tw = round(Math.min(400, Math.max(80, (el.pictureW || 180) * ((n.w - 2 * m) / (b.w - 2 * m)))));
+    el.pictureW = tw;
+    el.x = round(anchorX(el.align, n.x + m, tw));
+    el.y = round(n.y + m);
+    return out;
+  }
   const k = el.kind === "bar" ? n.w / b.w : n.h / b.h;
   el.size = round(Math.min(el.kind === "bar" ? 576 : 140, Math.max(el.kind === "bar" ? 4 : 8, el.size * k)));
   el.x = round(anchorX(el.align, n.x, n.w));
@@ -205,6 +244,8 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
   const [alignTo, setAlignTo] = useState<"sel" | "frame">("sel");
   const [tabDrag, setTabDrag] = useState<{ key: string; order: string[]; sx: number; moved: boolean; px: number; grab: number; w: number; label: string } | null>(null);
   const [fileDrag, setFileDrag] = useState<{ video: Video; x: number; y: number } | null>(null);
+  // Напис, який зараз редагують прямо на макеті (подвійний клік).
+  const [inline, setInline] = useState<{ id: string; text: string } | null>(null);
   const cv = useRef<HTMLDivElement>(null);
   const tabEls = useRef(new Map<string, HTMLElement>());
   const dragged = useRef(false);
@@ -880,14 +921,17 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                 <div className="tools">
                   {!remote && (
                     <>
-                      <button className="btn sm" onClick={() => add("text")}>
-                        {e.addText}
+                      <button className="btn sm tool" onClick={() => add("text")} title={e.addText} aria-label={e.addText}>
+                        {TOOL_ICONS.text}
+                        <span className="tl">{e.addText}</span>
                       </button>
-                      <button className="btn sm" onClick={() => add("button")}>
-                        {e.addButton}
+                      <button className="btn sm tool" onClick={() => add("button")} title={e.addButton} aria-label={e.addButton}>
+                        {TOOL_ICONS.button}
+                        <span className="tl">{e.addButton}</span>
                       </button>
-                      <button className="btn sm" onClick={undoDesign} disabled={!canUndo()} title={e.undoTip}>
-                        {e.undo}
+                      <button className="btn sm tool" onClick={undoDesign} disabled={!canUndo()} title={e.undoTip} aria-label={e.undo}>
+                        {TOOL_ICONS.undo}
+                        <span className="tl">{e.undo}</span>
                       </button>
                       <span className={`help ${help ? "open" : ""}`}>
                         <button aria-label={e.shortcuts} aria-expanded={help} onClick={() => setHelp(!help)}>
@@ -927,14 +971,16 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                     </span>
                   )}
                   <span className="spacer" />
-                  <span className="muted mono">{e.tvTech(s.standard)}</span>
+                  <span className="muted mono tech">{e.tvTech(s.standard)}</span>
                   {!remote && (
                     <>
-                      <button className={`btn sm tg ${snap ? "on" : ""}`} aria-pressed={snap} onClick={() => setSnap(!snap)}>
-                        {e.snap}
+                      <button className={`btn sm tg tool ${snap ? "on" : ""}`} aria-pressed={snap} onClick={() => setSnap(!snap)} title={e.snap} aria-label={e.snap}>
+                        {TOOL_ICONS.snap}
+                        <span className="tl">{e.snap}</span>
                       </button>
-                      <button className={`btn sm tg ${safe ? "on" : ""}`} aria-pressed={safe} onClick={() => setSafe(!safe)}>
-                        {e.safe}
+                      <button className={`btn sm tg tool ${safe ? "on" : ""}`} aria-pressed={safe} onClick={() => setSafe(!safe)} title={e.safe} aria-label={e.safe}>
+                        {TOOL_ICONS.safe}
+                        <span className="tl">{e.safe}</span>
                       </button>
                     </>
                   )}
@@ -953,7 +999,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                           })
                         }
                       >
-                        ✕
+                        <XIcon />
                       </button>
                     )}
                   </div>
@@ -1031,7 +1077,14 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                             style={pct(shownBox(it))}
                             title={it.label}
                             onPointerDown={(ev) => startDrag(ev, it, "move")}
-                            onDoubleClick={() => remote && it.button !== null && press(it.button)}
+                            onDoubleClick={() => {
+                              if (remote) {
+                                if (it.button !== null) press(it.button);
+                                return;
+                              }
+                              const el = els.find((q) => q.id === it.el);
+                              if (el && el.kind !== "bar" && el.role !== "title" && el.role !== "subtitle") setInline({ id: el.id, text: el.text });
+                            }}
                           >
                             {on &&
                               !remote &&
@@ -1042,6 +1095,47 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                           </div>
                         );
                       })}
+                    {inline &&
+                      !remote &&
+                      (() => {
+                        const el = els.find((q) => q.id === inline.id);
+                        const it = items.find((q) => q.el === inline.id);
+                        if (!el || !it) return null;
+                        const k = (cv.current?.clientWidth || W) / W;
+                        const thumb = it.kind === "thumb";
+                        const size = el.size * k;
+                        const box = thumb ? { x: it.x, y: it.y + it.h - el.size * 2.1, w: it.w, h: el.size * 1.9 } : { x: it.x - 4, y: it.y, w: Math.max(it.w + 8, 120), h: it.h };
+                        const css = el.fontFile ? `700 1em "${el.fontName ?? "Manrope"}", Manrope, sans-serif` : (FONTS.find((f) => f.id === el.font)?.css ?? "700 1em Manrope");
+                        const done = (keep: boolean) => {
+                          if (keep && inline.text !== el.text) editEl(el.id, (q) => void (q.text = inline.text));
+                          setInline(null);
+                          cv.current?.focus();
+                        };
+                        return (
+                          <input
+                            className="inline-edit"
+                            autoFocus
+                            value={inline.text}
+                            aria-label={el.kind === "button" ? e.label : e.text}
+                            style={{
+                              ...pct(box),
+                              font: css.replace("1em", `${size}px`),
+                              color: el.color,
+                              textAlign: thumb || el.align === "center" ? "center" : el.align,
+                            }}
+                            onFocus={(x) => x.target.select()}
+                            onChange={(x) => setInline({ ...inline, text: x.target.value })}
+                            onPointerDown={(x) => x.stopPropagation()}
+                            onDoubleClick={(x) => x.stopPropagation()}
+                            onKeyDown={(x) => {
+                              x.stopPropagation();
+                              if (x.key === "Enter") done(true);
+                              if (x.key === "Escape") done(false);
+                            }}
+                            onBlur={() => done(true)}
+                          />
+                        );
+                      })()}
                     {marq && (
                       <div
                         className="marquee"
@@ -1131,7 +1225,11 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
           ) : selEl ? (
             <ElPanel
               el={selEl}
-              boxW={items.find((i) => i.el === selEl.id)?.w ?? null}
+              boxW={(() => {
+                const w = items.find((i) => i.el === selEl.id)?.w;
+                const m = picMargin(selEl);
+                return w === undefined ? null : m !== null ? w - 2 * m : w;
+              })()}
               design={design}
               videos={videos}
               chapterVideos={chapterVideos.map((c) => c.video)}
@@ -1257,17 +1355,55 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Seg<T extends string>({ value, options, onChange, names }: { value: T; options: T[]; onChange: (v: T) => void; names: Record<T, string> }) {
+function Seg<T extends string>({
+  value,
+  options,
+  onChange,
+  names,
+  icons,
+}: {
+  value: T;
+  options: T[];
+  onChange: (v: T) => void;
+  names: Record<T, string>;
+  /** Значки замість підписів (підпис лишається підказкою й назвою для читача екрана). */
+  icons?: Partial<Record<T, ReactNode>>;
+}) {
   return (
-    <div className="seg full">
+    <div className={`seg full ${icons ? "icons" : ""}`}>
       {options.map((o) => (
-        <button key={o} className={value === o ? "on" : ""} onClick={() => onChange(o)}>
-          {names[o]}
+        <button
+          key={o}
+          className={value === o ? "on" : ""}
+          onClick={() => onChange(o)}
+          aria-pressed={value === o}
+          aria-label={icons?.[o] ? names[o] : undefined}
+          title={icons?.[o] ? names[o] : undefined}
+        >
+          {icons?.[o] ?? names[o]}
         </button>
       ))}
     </div>
   );
 }
+
+/** Вирівнювання тексту значками, як у Figma: три рядки, притиснуті ліворуч, по центру чи праворуч. */
+const lines = (a: Align) => {
+  const rows: [number, number][] = [
+    [2, 14],
+    [2, 10],
+    [2, 12],
+  ];
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      {rows.map(([, w], i) => {
+        const x = a === "left" ? 2 : a === "right" ? 14 - w : 8 - w / 2;
+        return <path key={i} d={`M${x} ${4 + i * 4}h${w}`} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />;
+      })}
+    </svg>
+  );
+};
+const ALIGN_ICONS: Record<Align, ReactNode> = { left: lines("left"), center: lines("center"), right: lines("right") };
 
 function ElPanel({
   el,
@@ -1307,6 +1443,8 @@ function ElPanel({
   const cur = actValue(el.action);
   if (!opts.some((o) => o[0] === cur)) opts.unshift([cur, e.actNone]);
   const roleNote = role === "back" ? e.roleBack : role === "next" ? e.roleNext : role === "prev" ? e.rolePrev : null;
+  const picVideoId = el.kind === "button" && !role ? (el.action.type === "play" ? el.action.video : el.action.type === "chapters" ? el.action.video : null) : null;
+  const picVideo = picVideoId ? videos.find((v) => v.id === picVideoId) : undefined;
 
   return (
     <>
@@ -1339,41 +1477,80 @@ function ElPanel({
           </Field>
         ) : (
           <Field label={e.whenPressed}>
-            <select className="inp" value={cur} onChange={(x) => onEdit((q) => void (q.action = parseAct(x.target.value)))}>
-              {opts.map(([v, n]) => (
-                <option key={v} value={v}>
-                  {n}
-                </option>
-              ))}
-            </select>
+            <Select
+              value={cur}
+              label={e.whenPressed}
+              groups={[{ options: opts.map(([v, n]) => ({ value: v, label: n })) }]}
+              onChange={(v) => onEdit((q) => void (q.action = parseAct(v)))}
+            />
           </Field>
         ))}
+      {picVideo && (
+        <>
+          <Field label={e.showAs}>
+            <Seg<"text" | "picture">
+              value={el.picture ? "picture" : "text"}
+              options={["text", "picture"]}
+              names={{ text: e.showText, picture: e.showPicture }}
+              onChange={(m) =>
+                onEdit((q) => {
+                  if (m === "picture") {
+                    // Кадр стає на місце кнопки: та сама точка прив'язки, верх — там, де була плашка.
+                    q.picture = true;
+                    q.pictureW = q.pictureW || 180;
+                    q.frame = q.frame ?? design.chapters.frame ?? "rounded";
+                    if (q.align === "left" && boxW !== null) {
+                      q.align = "center";
+                      q.x = round(q.x + boxW / 2);
+                    }
+                  } else q.picture = false;
+                })
+              }
+            />
+          </Field>
+          {el.picture && (
+            <>
+              <Field label={e.pictureWidth}>
+                <Range
+                  min={80}
+                  max={400}
+                  value={el.pictureW || 180}
+                  onChange={(v, first) => onEdit((q) => void (q.pictureW = v), first)}
+                  unit="px"
+                />
+              </Field>
+              <Field label={e.frame}>
+                <Seg<Frame>
+                  value={el.frame === "oval" ? "circle" : (el.frame ?? "rounded")}
+                  options={FRAMES}
+                  names={e.frames}
+                  onChange={(f) => onEdit((q) => void (q.frame = f))}
+                />
+              </Field>
+              <Field label={e.videoPicture(videoLabel(picVideo))}>
+                <ThumbSrcEditor
+                  src={picVideo.menuThumb ?? null}
+                  defaultAt={Math.min(picVideo.duration, picVideo.duration * 0.1 + 2)}
+                  duration={picVideo.duration}
+                  onChange={(x) => setMenuThumb(picVideo.id, x ?? undefined)}
+                />
+              </Field>
+            </>
+          )}
+        </>
+      )}
       {el.kind !== "bar" ? (
         <div className="two">
           <Field label={e.font}>
             <FontField el={el} onEdit={onEdit} />
           </Field>
           <Field label={e.size}>
-            <input
-              className="inp mono"
-              type="number"
-              min={8}
-              max={140}
-              value={Math.round(el.size)}
-              onChange={(x) => onEdit((q) => void (q.size = Math.max(8, Math.min(140, Number(x.target.value) || q.size))))}
-            />
+            <NumField min={8} max={140} value={Math.round(el.size)} label={e.size} onChange={(v, first) => onEdit((q) => void (q.size = v), first)} />
           </Field>
         </div>
       ) : (
         <Field label={e.width}>
-          <input
-            className="inp mono"
-            type="number"
-            min={4}
-            max={576}
-            value={Math.round(el.size)}
-            onChange={(x) => onEdit((q) => void (q.size = Math.max(4, Math.min(576, Number(x.target.value) || q.size))))}
-          />
+          <NumField min={4} max={576} value={Math.round(el.size)} label={e.width} onChange={(v, first) => onEdit((q) => void (q.size = v), first)} />
         </Field>
       )}
       <div className="field">
@@ -1402,6 +1579,7 @@ function ElPanel({
             value={el.align}
             options={["left", "center", "right"]}
             names={e.alignNames}
+            icons={ALIGN_ICONS}
             onChange={(a) =>
               onEdit((q) => {
                 // Елемент лишається на місці: змінюється лише точка прив'язки.
@@ -1422,15 +1600,7 @@ function ElPanel({
       )}
       {el.kind === "text" && (
         <Field label={e.spacing}>
-          <input
-            className="inp mono"
-            type="number"
-            min={0}
-            max={40}
-            step={0.5}
-            value={el.spacing}
-            onChange={(x) => onEdit((q) => void (q.spacing = Math.max(0, Math.min(40, Number(x.target.value) || 0))))}
-          />
+          <NumField min={0} max={40} step={0.5} value={el.spacing} label={e.spacing} onChange={(v, first) => onEdit((q) => void (q.spacing = v), first)} />
         </Field>
       )}
       <Field label={`${e.alignTo} ${e.alignToFrame.toLowerCase()}`}>
@@ -1482,28 +1652,24 @@ function FontField({ el, onEdit }: { el: El; onEdit: (fn: (el: El) => void, reco
     });
   };
   return (
-    <select className="inp" value={value} onChange={(x) => void choose(x.target.value)}>
-      <optgroup label={e.fontBuiltIn}>
-        {FONTS.map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.name}
-          </option>
-        ))}
-      </optgroup>
-      <optgroup label={e.fontInstalled}>
-        {!known && <option value={value}>{el.fontName ?? fileName(el.fontFile ?? "")}</option>}
-        {fonts === null ? (
-          <option disabled>{e.fontsLoading}</option>
-        ) : (
-          fonts.map((f) => (
-            <option key={`${f.path}:${f.index}`} value={`file:${f.index}:${f.path}`}>
-              {f.name}
-            </option>
-          ))
-        )}
-      </optgroup>
-      <option value="__file">{e.fontFile}</option>
-    </select>
+    <Select
+      value={value}
+      label={e.font}
+      onChange={(v) => void choose(v)}
+      groups={[
+        { label: e.fontBuiltIn, options: FONTS.map((f) => ({ value: f.id, label: f.name })) },
+        {
+          label: e.fontInstalled,
+          options: [
+            ...(!known ? [{ value, label: el.fontName ?? fileName(el.fontFile ?? "") }] : []),
+            ...(fonts === null
+              ? [{ value: "__loading", label: e.fontsLoading, disabled: true }]
+              : fonts.map((f) => ({ value: `file:${f.index}:${f.path}`, label: f.name }))),
+          ],
+        },
+        { options: [{ value: "__file", label: e.fontFile }] },
+      ]}
+    />
   );
 }
 
@@ -1597,8 +1763,8 @@ function BgField({ bg, app, onBg, screen }: { bg: Bg; app: boolean; onBg: OnBg; 
           <span className="muted breakable" style={{ flex: 1 }} title={bg.picture}>
             {fileName(bg.picture)}
           </span>
-          <button className="btn sm" onClick={() => onBg((b) => void (b.picture = null))} aria-label={e.removePicture}>
-            ✕
+          <button className="btn sm icon" onClick={() => onBg((b) => void (b.picture = null))} aria-label={e.removePicture}>
+            <XIcon />
           </button>
         </div>
       )}
@@ -1618,6 +1784,33 @@ function BgField({ bg, app, onBg, screen }: { bg: Bg; app: boolean; onBg: OnBg; 
         <span className="mono muted">{bg.dim}%</span>
       </label>
     </div>
+  );
+}
+
+/** Повзунок у стилі програми; `first` — перша зміна за один рух (для «Undo» одним кроком). */
+function Range({ min, max, value, unit = "", onChange }: { min: number; max: number; value: number; unit?: string; onChange: (v: number, first: boolean) => void }) {
+  const first = useRef(true);
+  return (
+    <label className="row slider">
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={1}
+        value={value}
+        style={{ "--p": `${((value - min) / (max - min)) * 100}%` } as CSSProperties}
+        onPointerDown={() => (first.current = true)}
+        onKeyDown={() => (first.current = true)}
+        onChange={(x) => {
+          onChange(Number(x.target.value), first.current);
+          first.current = false;
+        }}
+      />
+      <span className="mono muted">
+        {Math.round(value)}
+        {unit}
+      </span>
+    </label>
   );
 }
 
@@ -1746,6 +1939,8 @@ function PickerPanel({ design, app, onBg, videos }: { design: MenuDesign; app: b
 }
 
 /** Вид рамки кадрів (спільний для меню глав і меню вибору відео). */
+const FRAMES: Frame[] = ["rounded", "square", "circle", "photo"];
+
 function FrameField({ design, picker = false }: { design: MenuDesign; picker?: boolean }) {
   const slots = (picker ? design.chapters.pickerSlots : design.chapters.slots) ?? [];
   const key = picker ? "pickerSlots" : "slots";
@@ -1753,8 +1948,8 @@ function FrameField({ design, picker = false }: { design: MenuDesign; picker?: b
     <>
       <Field label={e.frame}>
         <Seg<Frame>
-          value={design.chapters.frame ?? "rounded"}
-          options={["rounded", "square", "oval", "photo"]}
+          value={design.chapters.frame === "oval" ? "circle" : (design.chapters.frame ?? "rounded")}
+          options={FRAMES}
           names={e.frames}
           onChange={(f) => editDesign((d) => ({ ...d, chapters: { ...d.chapters, frame: f } }))}
         />
@@ -1931,8 +2126,8 @@ function ChapterPanel({ design, video, app, onBg }: { design: MenuDesign; video:
                   </svg>
                 </button>
               )}
-              <button className="btn sm x" aria-label={e.removeChapter(i + 1)} disabled={i === 0} onClick={() => removeAt(i)}>
-                ✕
+              <button className="btn sm icon x" aria-label={e.removeChapter(i + 1)} disabled={i === 0} onClick={() => removeAt(i)}>
+                <XIcon />
               </button>
               {open === i && t4.pictures && (
                 <div className="chthumb">

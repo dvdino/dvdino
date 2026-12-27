@@ -94,7 +94,19 @@
 .dd button.on .mono { color: var(--acc); }
 
 /* ── Інструменти ── */
-.tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tools { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; container-type: inline-size; }
+.tools > * { flex: none; }
+.tools .spacer { flex: 1 1 0; min-width: 0; }
+.btn.tool svg { flex: none; }
+/* Вузька панель: лишаються значки, підписи — у підказках; Snap і Safe zone не переносяться. */
+@container (max-width: 640px) {
+  .btn.tool { width: 34px; padding: 0; }
+  .btn.tool .tl { display: none; }
+}
+@container (max-width: 420px) {
+  .tools .tech { display: none; }
+  .pager .mono { display: none; }
+}
 .btn.tg.on { background: #1B2410; border-color: #3E5A10; color: var(--acc); font-weight: 700; }
 .pager { display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; }
 .pager .btn { width: 34px; padding: 0; }
@@ -152,7 +164,6 @@
 /* ── Права панель ── */
 .props .flabel { color: var(--mute); font-size: 13px; }
 .props .two { display: grid; grid-template-columns: minmax(0, 1fr) 90px; gap: 10px; }
-.props select.inp { appearance: auto; }
 .props .next { margin-top: 6px; }
 .swb.sm { width: 30px; height: 30px; border-radius: 8px; }
 .swb.round { border-radius: 50%; }
@@ -344,3 +355,45 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px 
 }
 .file .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file.ghost { position: fixed; z-index: 50; pointer-events: none; opacity: .85; box-shadow: 0 12px 30px rgba(0, 0, 0, .5); cursor: grabbing; }
+
+/* Редагування напису прямо на макеті (подвійний клік) */
+.inline-edit {
+  position: absolute; z-index: 6; box-sizing: border-box; margin: 0;
+  padding: 0 4px; border: 1.5px solid var(--acc); border-radius: 6px;
+  background: rgba(10, 10, 11, 0.72); outline: none; line-height: 1;
+}
+
+/* Випадне меню в стилі програми */
+.sel { position: relative; min-width: 0; }
+.sel-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer; }
+.sel-btn svg { flex: none; color: var(--mute); transition: transform .15s; }
+.sel.open .sel-btn { border-color: var(--line2); }
+.sel.open .sel-btn svg { transform: rotate(180deg); }
+.sel-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel-pop {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; max-height: 280px; overflow-y: auto;
+  padding: 6px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, .55);
+}
+.sel-head { padding: 8px 10px 4px; font-size: 11px; color: var(--mute); text-transform: uppercase; letter-spacing: .06em; }
+.sel-opt { padding: 8px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; overflow-wrap: anywhere; }
+.sel-opt.hot { background: #1C1C20; }
+.sel-opt.on { color: var(--acc); }
+.sel-opt.off { color: var(--mute); cursor: default; }
+
+/* Числове поле зі своїми стрілочками */
+.num { position: relative; display: block; }
+.num .inp { width: 100%; padding-right: 30px; -moz-appearance: textfield; appearance: textfield; }
+.num .inp::-webkit-outer-spin-button, .num .inp::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.num-steps { position: absolute; top: 4px; right: 4px; bottom: 4px; width: 22px; display: flex; flex-direction: column; gap: 2px; }
+.num-step {
+  flex: 1; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px;
+  background: #1C1C20; color: var(--mute); cursor: pointer;
+}
+.num-step:hover:not(:disabled) { background: #26262B; color: var(--ink); }
+.num-step:disabled { opacity: .35; cursor: default; }
+.num.sm .inp { min-height: 30px; font-size: 14px; padding-right: 26px; }
+.num.sm .num-steps { width: 18px; top: 3px; bottom: 3px; right: 3px; }
+.check-row:has(input:disabled) { opacity: .5; cursor: default; }
+/* Маленькі кнопки з одним значком (✕) — квадратні, як решта дрібних кнопок. */
+.btn.sm.icon { width: 34px; padding: 0; }
+.seg.icons button { display: grid; place-items: center; }

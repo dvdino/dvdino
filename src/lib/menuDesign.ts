@@ -41,13 +41,20 @@ export type El = {
   fontIndex?: number;
   /** Назва свого шрифту для списку. */
   fontName?: string;
+  /** Кнопка відео як кадр-превʼю з підписом під ним (для «Play video» і «Chapters of video»). */
+  picture?: boolean;
+  /** Ширина кадру-превʼю (висота — 3/4); 0 або нема — 180. */
+  pictureW?: number;
+  frame?: StoredFrame;
 };
 
 /** Фон: готовий (`preset`), свій суцільний колір (`color`) або фото (важливіше за все). */
 export type Bg = { preset: MenuPreset; picture: string | null; dim: number; color?: string | null };
 export type Screen = { id: string; name: string; bg: Bg; elements: El[] };
 export type GridRect = { x: number; y: number; w: number; h: number };
-export type Frame = "rounded" | "square" | "oval" | "photo";
+export type Frame = "rounded" | "square" | "circle" | "photo";
+/** Як рамка лежить у збереженні: "oval" — зі старих збережень, малюється як коло. */
+export type StoredFrame = Frame | "oval";
 export type ChapterTpl = {
   bg: Bg;
   elements: El[];
@@ -58,7 +65,7 @@ export type ChapterTpl = {
   pickerTitle: string;
   /** Свої місця кадрів (за номером на сторінці), відносно лівого верхнього кута сітки. */
   slots?: (GridRect | null)[];
-  frame?: Frame;
+  frame?: StoredFrame;
   /** Меню вибору відео кадрами, а не рядками тексту. */
   pickerPictures?: boolean;
   /** Свої місця кадрів у меню вибору відео. */

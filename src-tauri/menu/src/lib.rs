@@ -44,6 +44,9 @@ mod tests {
             spacing: 0.0,
             font_file: None,
             font_index: 0,
+            picture: false,
+            picture_w: 0.0,
+            frame: Frame::Rounded,
         }
     }
 
@@ -306,7 +309,7 @@ mod tests {
         d.videos[1].chapters[1].picture = Some("ch.jpg".into());
         d.videos[1].picture = Some("cover.jpg".into());
         d.chapters.picker_pictures = true;
-        d.chapters.frame = Frame::Oval;
+        d.chapters.frame = Frame::Circle;
         d.chapters.slots = vec![None, Some(Rect { x: 300.0, y: 10.0, w: 200.0, h: 150.0 })];
         let pages = expand(&d).unwrap();
         // Меню вибору відео — кадри, у другого відео своя картинка.
@@ -319,7 +322,7 @@ mod tests {
         let c = &pages[2];
         let t1 = c.button(1).thumb.clone().unwrap();
         assert_eq!(t1.at, 75.0);
-        assert_eq!(t1.frame, Frame::Oval);
+        assert_eq!(t1.frame, Frame::Circle);
         assert_eq!((t1.rect.x, t1.rect.y, t1.rect.w, t1.rect.h), (d.chapters.grid.x + 300.0, d.chapters.grid.y + 10.0, 200.0, 150.0));
         assert_eq!(c.button(0).thumb.clone().unwrap().at, 2.0, "default frame is 2 s in");
         assert_eq!(c.button(1).el.as_deref(), Some("slot:1"));
@@ -328,6 +331,37 @@ mod tests {
         // Підсвітка рамки малюється в межах 4 кольорів.
         let sp = render_subpicture(c, d.look, [0xAE, 0xFF, 0x00], 576, None);
         assert!(sp.pixels().iter().any(|p| p.alpha() > 0));
+    }
+
+    #[test]
+    fn video_button_as_picture_and_old_oval_frame() {
+        let mut d = doc();
+        let mut b = el("pv", Kind::Button, "Holiday", 360.0, 200.0, 20.0, Action::Play { video: 1 });
+        b.align = Align::Center;
+        b.picture = true;
+        b.picture_w = 200.0;
+        b.frame = Frame::Photo;
+        d.videos[1].picture = Some("cover.jpg".into());
+        d.screens[0].elements.push(b);
+        let pages = expand(&d).unwrap();
+        let it = pages[0].items.iter().find(|i| i.el.as_deref() == Some("pv")).unwrap();
+        assert_eq!(it.kind, ItemKind::Thumb);
+        assert!(it.button.is_some(), "still a remote button");
+        let th = it.thumb.clone().unwrap();
+        assert_eq!((th.rect.x, th.rect.y, th.rect.w, th.rect.h), (260.0, 200.0, 200.0, 150.0));
+        assert_eq!(th.frame, Frame::Photo);
+        assert!(pages[0].needs().0.contains(&"cover.jpg".to_string()));
+        // Підпис по центру під кадром.
+        let lw = it.text_x - 260.0;
+        assert!(lw > 0.0 && it.baseline > 350.0);
+        // Кнопка без відео лишається текстовою.
+        let mut t = el("t", Kind::Button, "Play all", 100.0, 100.0, 20.0, Action::PlayAll);
+        t.picture = true;
+        assert_eq!(layout::place(&t, "Play all").kind, ItemKind::Button);
+        assert!(layout::picture_video(&d, &t).is_none());
+        // Старі проєкти з «oval» відкриваються як коло.
+        let f: Frame = serde_json::from_str("\"oval\"").unwrap();
+        assert_eq!(f, Frame::Circle);
     }
 
     #[test]

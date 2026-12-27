@@ -337,6 +337,9 @@ fn text_grid(rect: Rect, labels: &[String], targets: Vec<Target>) -> Vec<Item> {
                 font: FontId::Manrope,
                 font_file: None,
                 font_index: 0,
+                picture: false,
+                picture_w: 0.0,
+                frame: Frame::Rounded,
                 color: "#FFFFFF".into(),
                 align: Align::Left,
                 action: Action::None,
@@ -414,6 +417,8 @@ fn thumb_grid(t: &ChapterTemplate, per: usize, cells_in: Vec<ThumbCell>, slots: 
             let name = f.fit(ls, 0.0, &c.label, tw - tw_right);
             let baseline = y + th + ls * 1.45;
             let pad = if t.frame == Frame::Photo { 5.0 } else { 0.0 };
+            // Без часу праворуч (лише назва) підпис стоїть по центру під кадром.
+            let text_x = if c.right.is_some() { x } else { x + (tw - f.width(ls, 0.0, &name)).max(0.0) / 2.0 };
             Item {
                 el: Some(format!("{id}:{k}")),
                 role: None,
@@ -431,7 +436,7 @@ fn thumb_grid(t: &ChapterTemplate, per: usize, cells_in: Vec<ThumbCell>, slots: 
                 size: ls,
                 spacing: 0.0,
                 color: [255, 255, 255],
-                text_x: x,
+                text_x,
                 baseline: baseline + pad,
                 icon: Icon::None,
                 right: c.right.map(|r| {
@@ -442,6 +447,56 @@ fn thumb_grid(t: &ChapterTemplate, per: usize, cells_in: Vec<ThumbCell>, slots: 
             }
         })
         .collect()
+}
+
+/// Відео, кадр якого показує кнопка, якщо вона кадр-превʼю (грати відео чи його глави).
+pub fn picture_video(doc: &Doc, e: &El) -> Option<usize> {
+    if e.kind != Kind::Button || !e.picture {
+        return None;
+    }
+    let v = match e.action {
+        Action::Play { video } => video,
+        Action::Chapters { video: Some(v) } => v,
+        _ => return None,
+    };
+    (v < doc.videos.len()).then_some(v)
+}
+
+/// Кнопка відео як кадр-превʼю: `x`/`align` — край чи середина кадру, `y` — верх кадру;
+/// підпис кнопки шрифтом елемента стоїть по центру під кадром.
+fn picture_button(e: &El, vr: &VideoRef, v: usize) -> Item {
+    let mut it = place(e, &e.text);
+    let tw = if e.picture_w >= 40.0 { e.picture_w.min(W) } else { 180.0 };
+    let th = tw * 0.75;
+    let x = match e.align {
+        Align::Left => e.x,
+        Align::Center => e.x - tw / 2.0,
+        Align::Right => e.x - tw,
+    };
+    let y = e.y;
+    let f = crate::fonts::resolve(e.font, e.font_file.as_deref(), e.font_index).0;
+    let ls = it.size;
+    let label = f.fit(ls, it.spacing, &it.label, tw + 40.0);
+    let lw = f.width(ls, it.spacing, &label);
+    let pad = if e.frame == Frame::Photo { 5.0 } else { 0.0 };
+    let below = if label.is_empty() { 0.0 } else { ls * 1.75 };
+    it.kind = ItemKind::Thumb;
+    it.icon = Icon::None;
+    it.x = x - 6.0 - pad;
+    it.y = y - 6.0 - pad;
+    it.w = tw + 12.0 + 2.0 * pad;
+    it.h = th + below + 8.0 + 2.0 * pad;
+    it.text_x = x + (tw - lw) / 2.0;
+    it.baseline = y + th + pad + ls * 1.45;
+    it.label = label;
+    it.thumb = Some(Thumb {
+        video: v,
+        at: vr.thumb_at.unwrap_or_else(|| thumb_time(vr.duration * 0.1, vr.duration)),
+        rect: Rect { x, y, w: tw, h: th },
+        frame: e.frame,
+        picture: vr.picture.clone().filter(|p| !p.is_empty()),
+    });
+    it
 }
 
 fn grid_item(rect: Rect) -> Item {
@@ -482,7 +537,10 @@ pub fn expand(doc: &Doc) -> Result<Vec<Page>, String> {
             .elements
             .iter()
             .map(|e| {
-                let mut it = place(e, &e.text);
+                let mut it = match picture_video(doc, e) {
+                    Some(v) => picture_button(e, &doc.videos[v], v),
+                    None => place(e, &e.text),
+                };
                 if e.kind == Kind::Button {
                     it.target = resolve(doc, &ix, &e.action, si == 0);
                 }

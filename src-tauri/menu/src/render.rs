@@ -95,13 +95,7 @@ fn frame_path(frame: Frame, x: f32, y: f32, w: f32, h: f32, grow: f32) -> Path {
         Frame::Rounded => rounded(x, y, w, h, 6.0 + grow),
         Frame::Square => rounded(x, y, w, h, if grow > 0.0 { 2.0 } else { 0.0 }),
         Frame::Photo => rounded(x, y, w, h, 2.0 + grow * 0.4),
-        Frame::Oval => {
-            let mut pb = PathBuilder::new();
-            if let Some(r) = Rect::from_xywh(x, y, w.max(1.0), h.max(1.0)) {
-                pb.push_oval(r);
-            }
-            pb.finish().unwrap_or_else(|| rounded(x, y, w, h, h / 2.0))
-        }
+        Frame::Circle => circle(x + w / 2.0, y + h / 2.0, w.min(h).max(2.0) / 2.0),
     }
 }
 
