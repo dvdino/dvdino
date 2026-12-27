@@ -940,7 +940,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                   )}
                 </div>
 
-                <div className="stage">
+                <div className="ed-stage">
                   <div className="corner">
                     {!remote && (guides.v.length > 0 || guides.h.length > 0) && (
                       <button

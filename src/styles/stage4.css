@@ -269,7 +269,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px 
 .etab-wrap.dragging { z-index: 3; }
 
 /* ── Лінійки довкола полотна ── */
-.stage { display: grid; grid-template-columns: 20px minmax(0, 1fr); grid-template-rows: 20px auto; }
+.ed-stage { display: grid; grid-template-columns: 20px minmax(0, 1fr); grid-template-rows: 20px auto; }
 .ruler { position: relative; overflow: hidden; user-select: none; color: #44444B; font-size: 9px; touch-action: none; }
 .ruler.top { cursor: s-resize; border-bottom: 1px solid #1C1C20; }
 .ruler.left { cursor: e-resize; border-right: 1px solid #1C1C20; }
