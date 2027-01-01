@@ -4,7 +4,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { t } from "../i18n";
 import { inApp, listFonts, menuPreview, type InstalledFont, type MenuItem, type MenuPreview, type MenuRequest, type Problem } from "../lib/api";
-import { pickFontFile, pickImage, pickMenuPicture, setChapterMarks, setChapterNames, setChapterThumb, setMenuThumb } from "../lib/actions";
+import { pickFontFile, pickImage, pickMenuPicture, pickMenuVideo, setChapterMarks, setChapterNames, setChapterThumb, setMenuThumb } from "../lib/actions";
+import { ANIMS, composeFrame, isLightPreset, PRESET_CSS, type Anim } from "../lib/motion";
+import { applyTemplate, TEMPLATES, type TemplateKey } from "../lib/templates";
 import {
   canUndo,
   editDesign,
@@ -33,6 +35,7 @@ import {
   videoMarks,
   videosWithoutButton,
   W,
+  bgMoving,
   type Act,
   type Align,
   type Bg,
@@ -53,14 +56,10 @@ import { XIcon } from "../components/XIcon";
 
 const e = t.pages.editor;
 
-/** Мініатюри фонів — ті самі кольори, що малює src-tauri/menu. */
-const PRESET_CSS: Record<string, string> = {
-  night: "radial-gradient(circle at 86% 92%, rgba(174,255,0,.32), transparent 75%), linear-gradient(135deg, #0B0C0E, #101614)",
-  graphite: "radial-gradient(circle at 15% 10%, rgba(255,255,255,.08), transparent 70%), linear-gradient(#2E2E35, #141416)",
-  ocean: "radial-gradient(circle at 85% 90%, rgba(61,217,255,.28), transparent 75%), linear-gradient(#0B3A5E, #06121F)",
-  forest: "radial-gradient(circle at 85% 90%, rgba(46,230,166,.24), transparent 75%), linear-gradient(#0F3B2B, #07140F)",
-  plum: "radial-gradient(circle at 85% 90%, rgba(255,107,213,.22), transparent 75%), linear-gradient(#3B1442, #120616)",
-};
+/** Мініатюри шаблонів (src/assets/templates, намальовані з превʼю етапу 5). */
+const TEMPLATE_PICS = import.meta.glob<string>("../assets/templates/*.jpg", { eager: true, import: "default" });
+const templatePic = (k: string) => TEMPLATE_PICS[`../assets/templates/${k}.jpg`];
+
 
 type Box = { x: number; y: number; w: number; h: number };
 type Corner = "tl" | "tr" | "bl" | "br";
@@ -232,6 +231,9 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
   const [pressed, setPressed] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [pv, setPv] = useState<MenuPreview | null>(null);
+  // Перегляд рухомого меню: чи грає петля і де ми в ній (секунди).
+  const [playing, setPlaying] = useState(false);
+  const [loopT, setLoopT] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [snap, setSnap] = useState(true);
   const [safe, setSafe] = useState(true);
@@ -284,7 +286,7 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
         if (!w.draft) {
           if (r.page.key !== w.tab) setTab(r.page.key);
           const bad = r.problems.find((p) => p.blocks);
-          update({ menuStatus: { pages: r.pages.length, blocking: bad ? problemText(bad) : null } });
+          update({ menuStatus: { pages: r.pages.length, blocking: bad ? problemText(bad) : null, movingSecs: r.movingSecs ?? 0 } });
         }
       })
       .catch((x) => setErr(String(x)))
@@ -300,7 +302,6 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
     }
     want.current = { spec, tab, sel: selBtn, pressed, draft: !!draft };
     pump();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tab, selBtn, pressed]);
 
   // ── Зміни задуму ──────────────────────────────────────
@@ -1039,7 +1040,13 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                     onPointerUp={onUp}
                     onPointerCancel={onUp}
                   >
-                    {pv?.png ? <img src={pv.png} alt="" draggable={false} /> : <span className="muted tv-note">{!app ? e.browserOnly : e.loading}</span>}
+                    {pv?.motion ? (
+                      <MotionCanvas m={pv.motion} bg={screen ? screen.bg : design.chapters.bg} playing={playing} t={loopT} onT={setLoopT} />
+                    ) : pv?.png ? (
+                      <img src={pv.png} alt="" draggable={false} />
+                    ) : (
+                      <span className="muted tv-note">{!app ? e.browserOnly : e.loading}</span>
+                    )}
                     {!remote && safe && <div className="safe" style={pct(SAFE)} />}
                     {!remote &&
                       (["v", "h"] as const).flatMap((axis) =>
@@ -1144,6 +1151,19 @@ export function MenuPage({ onGo }: { onGo: (v: View) => void }) {
                     )}
                   </div>
                 </div>
+                {pv?.motion && (
+                  <LoopBar
+                    secs={Math.min(30, Math.max(5, (screen ? screen.bg : design.chapters.bg).loopSecs ?? 15))}
+                    t={loopT}
+                    playing={playing}
+                    frames={pv.motion.frames.length > 0}
+                    onPlay={() => setPlaying((p) => !p)}
+                    onT={(v) => {
+                      setPlaying(false);
+                      setLoopT(v);
+                    }}
+                  />
+                )}
                 {err && (
                   <div className="chk">
                     <Status kind="warn" />
@@ -1722,67 +1742,352 @@ function LookCard({ design }: { design: MenuDesign }) {
 
 type OnBg = (fn: (b: Bg) => void, record?: boolean) => void;
 
+type BgMode = "ready" | "color" | "photo" | "video";
+const bgMode = (b: Bg): BgMode => (b.video ? "video" : b.picture ? "photo" : b.color ? "color" : "ready");
+
 function BgField({ bg, app, onBg, screen }: { bg: Bg; app: boolean; onBg: OnBg; screen: string | null }) {
+  const mode = bgMode(bg);
+  const setMode = (m: BgMode) => {
+    if (m === mode) return;
+    if (m === "ready")
+      onBg((b) => {
+        b.picture = null;
+        b.color = null;
+        b.video = null;
+      });
+    else if (m === "color")
+      onBg((b) => {
+        b.color = b.color ?? "#1A1A1E";
+        b.picture = null;
+        b.video = null;
+      });
+    else if (m === "photo") {
+      onBg((b) => void (b.video = null));
+      if (!bg.picture) void pickMenuPicture(screen);
+    } else void pickMenuVideo(screen);
+  };
+  const secs = Math.min(30, Math.max(5, bg.loopSecs ?? 15));
+  const anim: Anim = bg.anim ?? "none";
+  const dur = bg.videoDuration ?? 0;
+  return (
+    <>
+      <div className="field">
+        <span className="flabel">{e.background}</span>
+        <Seg<BgMode> value={mode} options={["ready", "color", "photo", "video"]} names={e.bgModes} onChange={setMode} />
+        {mode === "ready" && (
+          <div className="sws bgs">
+            {PRESETS.map((p) => (
+              <button
+                key={p}
+                className={`swb ${bg.preset === p ? "on" : ""}`}
+                style={{ background: PRESET_CSS[p] }}
+                title={e.presets[p]}
+                aria-label={e.presets[p]}
+                aria-pressed={bg.preset === p}
+                onClick={() =>
+                  onBg((b) => {
+                    b.preset = p;
+                    b.picture = null;
+                    b.color = null;
+                    b.video = null;
+                  })
+                }
+              />
+            ))}
+          </div>
+        )}
+        {mode === "color" && (
+          <div className="sws">
+            <ColorPicker
+              value={bg.color ?? "#1A1A1E"}
+              on
+              onChange={(c, phase) =>
+                onBg((b) => {
+                  b.color = c;
+                  b.picture = null;
+                  b.video = null;
+                }, phase === "start")
+              }
+            />
+            <span className="mono muted">{(bg.color ?? "#1A1A1E").toUpperCase()}</span>
+          </div>
+        )}
+        {mode === "photo" && (
+          <div className="row pic-row">
+            <button className="btn sm pic on" onClick={() => void pickMenuPicture(screen)} disabled={!app}>
+              {e.picture}
+            </button>
+            <span className="muted breakable" style={{ flex: 1 }} title={bg.picture ?? ""}>
+              {bg.picture ? fileName(bg.picture) : ""}
+            </span>
+            {bg.picture && (
+              <button className="btn sm icon" onClick={() => onBg((b) => void (b.picture = null))} aria-label={e.removePicture}>
+                <XIcon />
+              </button>
+            )}
+          </div>
+        )}
+        {mode === "video" && bg.video && (
+          <>
+            <div className="vidrow">
+              <button className="btn sm pic on" onClick={() => void pickMenuVideo(screen)} disabled={!app}>
+                {e.chooseVideo}
+              </button>
+              <span className="vname">
+                <b className="breakable" title={bg.video}>
+                  {fileName(bg.video)}
+                </b>
+                <span className="muted">{e.videoPiece(fmtTime(bg.videoStart ?? 0), fmtTime((bg.videoStart ?? 0) + secs))}</span>
+              </span>
+              <button className="btn sm icon" onClick={() => onBg((b) => void (b.video = null))} aria-label={e.removeVideo}>
+                <XIcon />
+              </button>
+            </div>
+            {dur > secs + 1 && (
+              <div className="row slider-row">
+                <span className="muted">{e.videoStart}</span>
+                <Range min={0} max={Math.floor(dur - secs)} value={Math.min(bg.videoStart ?? 0, Math.floor(dur - secs))} onChange={(v, first) => onBg((b) => void (b.videoStart = v), first)} />
+              </div>
+            )}
+            <label className="check-row">
+              <input type="checkbox" checked={bg.smooth ?? true} onChange={(x) => onBg((b) => void (b.smooth = x.target.checked))} />
+              <span>{e.smoothLoop}</span>
+            </label>
+            <div className="row slider-row">
+              <span className="muted">{e.sound}</span>
+              <Seg<"off" | "on"> value={bg.sound ? "on" : "off"} options={["off", "on"]} names={{ off: e.soundOff, on: e.soundVideo }} onChange={(v) => onBg((b) => void (b.sound = v === "on"))} />
+            </div>
+          </>
+        )}
+        <label className="row slider">
+          <span className="muted">{e.dim}</span>
+          <input
+            type="range"
+            min={0}
+            max={80}
+            step={1}
+            value={bg.dim}
+            style={{ "--p": `${(bg.dim / 80) * 100}%` } as CSSProperties}
+            onPointerDown={() => onBg(() => {}, true)}
+            onKeyDown={() => onBg(() => {}, true)}
+            onChange={(x) => onBg((b) => void (b.dim = Number(x.target.value)), false)}
+          />
+          <span className="mono muted">{bg.dim}%</span>
+        </label>
+      </div>
+      <div className="field">
+        <span className="flabel">{e.animOnTop}</span>
+        <div className="anims">
+          {ANIMS.map((a) => (
+            <button key={a} className={`anim ${anim === a ? "on" : ""}`} aria-pressed={anim === a} onClick={() => onBg((b) => void (b.anim = a))}>
+              {e.anims[a]}
+            </button>
+          ))}
+        </div>
+        <span className="muted small">{e.animHint}</span>
+        {bgMoving(bg) && (
+          <div className="row slider-row">
+            <span className="muted">{e.loopLen}</span>
+            <Range min={5} max={30} value={secs} unit=" s" onChange={(v, first) => onBg((b) => void (b.loopSecs = v), first)} />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Шаблони меню: 8 карток; вибір переставляє написи й кнопки в розкладку шаблону. */
+function TemplateGrid({ design }: { design: MenuDesign }) {
   return (
     <div className="field">
-      <span className="flabel">{e.background}</span>
-      <div className="sws">
-        {PRESETS.map((p) => (
+      <span className="flabel">{e.template}</span>
+      <div className="tpls">
+        {TEMPLATES.map((tp) => (
           <button
-            key={p}
-            className={`swb ${!bg.picture && !bg.color && bg.preset === p ? "on" : ""}`}
-            style={{ background: PRESET_CSS[p] }}
-            title={e.presets[p]}
-            aria-label={e.presets[p]}
-            aria-pressed={!bg.picture && !bg.color && bg.preset === p}
-            onClick={() =>
-              onBg((b) => {
-                b.preset = p;
-                b.picture = null;
-                b.color = null;
-              })
-            }
-          />
-        ))}
-        <ColorPicker
-          value={bg.color ?? "#1A1A1E"}
-          on={!bg.picture && !!bg.color}
-          onChange={(c, phase) =>
-            onBg((b) => {
-              b.color = c;
-              b.picture = null;
-            }, phase === "start")
-          }
-        />
-        <button className={`btn sm pic ${bg.picture ? "on" : ""}`} onClick={() => void pickMenuPicture(screen)} disabled={!app}>
-          {e.picture}
-        </button>
-      </div>
-      {bg.picture && (
-        <div className="row pic-row">
-          <span className="muted breakable" style={{ flex: 1 }} title={bg.picture}>
-            {fileName(bg.picture)}
-          </span>
-          <button className="btn sm icon" onClick={() => onBg((b) => void (b.picture = null))} aria-label={e.removePicture}>
-            <XIcon />
+            key={tp.key}
+            className={`tpl ${design.template === tp.key ? "on" : ""}`}
+            aria-pressed={design.template === tp.key}
+            onClick={() => editDesign((d) => applyTemplate(d, tp.key as TemplateKey))}
+          >
+            <img src={templatePic(tp.key)} alt="" draggable={false} />
+            <span>{tp.name}</span>
           </button>
-        </div>
-      )}
-      <label className="row slider">
-        <span className="muted">{e.dim}</span>
-        <input
-          type="range"
-          min={0}
-          max={80}
-          step={1}
-          value={bg.dim}
-          style={{ "--p": `${(bg.dim / 80) * 100}%` } as CSSProperties}
-          onPointerDown={() => onBg(() => {}, true)}
-          onKeyDown={() => onBg(() => {}, true)}
-          onChange={(x) => onBg((b) => void (b.dim = Number(x.target.value)), false)}
-        />
-        <span className="mono muted">{bg.dim}%</span>
-      </label>
+        ))}
+      </div>
+      <span className="muted small">{e.templateHint}</span>
+    </div>
+  );
+}
+
+const imgCache = new Map<string, HTMLImageElement>();
+function img(src: string): HTMLImageElement {
+  let i = imgCache.get(src);
+  if (!i) {
+    i = new Image();
+    i.src = src;
+    if (imgCache.size > 200) imgCache.clear();
+    imgCache.set(src, i);
+  }
+  return i;
+}
+
+/** Рухоме меню на полотні: фон (кадри свого відео) + анімація + написи, як на диску. */
+function MotionCanvas({
+  m,
+  bg,
+  playing,
+  t,
+  onT,
+}: {
+  m: NonNullable<MenuPreview["motion"]>;
+  bg: Bg;
+  playing: boolean;
+  t: number;
+  onT: (t: number) => void;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const mix = useRef<HTMLCanvasElement | null>(null);
+  const video = useRef<HTMLVideoElement | null>(null);
+  const secs = Math.min(30, Math.max(5, bg.loopSecs ?? 15));
+  const motion = useMemo(
+    () => ({ anim: bg.anim ?? "none", highlight: m.highlight, light: !bg.picture && !bg.video && !bg.color && isLightPreset(bg.preset), secs }),
+    [bg.anim, bg.picture, bg.video, bg.color, bg.preset, m.highlight, secs],
+  );
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  const paint = useCallback(
+    (tt: number) => {
+      const c = ref.current;
+      if (!c) return;
+      const g = c.getContext("2d");
+      if (!g) return;
+      g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
+      let base: CanvasImageSource | null = img(m.base);
+      if (m.videoUrl && video.current && video.current.readyState >= 2) base = video.current;
+      else if (m.frames.length) {
+        // Кадри свого відео (4 на секунду) плавно змішуємо між собою.
+        const f = (tt * m.fps) % m.frames.length;
+        const i0 = Math.floor(f);
+        const k = f - i0;
+        const a = img(m.frames[i0]);
+        const b = img(m.frames[(i0 + 1) % m.frames.length]);
+        mix.current ??= Object.assign(document.createElement("canvas"), { width: 360, height: 270 });
+        const mg = mix.current.getContext("2d");
+        if (mg && a.complete) {
+          mg.globalAlpha = 1;
+          mg.drawImage(a, 0, 0, 360, 270);
+          if (b.complete) {
+            mg.globalAlpha = k;
+            mg.drawImage(b, 0, 0, 360, 270);
+          }
+          base = mix.current;
+        }
+      }
+      composeFrame(g, base, img(m.overlay), bg.dim, motion, (tt % secs) / secs, Math.floor(tt * 25));
+    },
+    [m, bg.dim, motion, secs],
+  );
+
+  // Перемалювати, коли змінилися шари, і коли догрузилися картинки.
+  useEffect(() => {
+    const srcs = [m.base, m.overlay, ...m.frames.slice(0, 2)];
+    let left = srcs.length;
+    const done = () => {
+      left -= 1;
+      if (left <= 0) paint(tRef.current);
+    };
+    for (const sr of srcs) {
+      const i = img(sr);
+      if (i.complete) done();
+      else i.addEventListener("load", done, { once: true });
+    }
+    paint(tRef.current);
+  }, [m, paint]);
+
+  // Своє відео в браузері (перегляд без програми): грає прямо з файлу.
+  useEffect(() => {
+    if (!m.videoUrl) return;
+    const v = document.createElement("video");
+    v.muted = true;
+    v.playsInline = true;
+    v.src = m.videoUrl;
+    v.addEventListener("loadeddata", () => paint(tRef.current));
+    video.current = v;
+    return () => {
+      v.pause();
+      video.current = null;
+    };
+  }, [m.videoUrl, paint]);
+
+  useEffect(() => {
+    if (!playing) {
+      const v = video.current;
+      if (v) {
+        v.pause();
+        v.currentTime = (bg.videoStart ?? 0) + (t % secs);
+      }
+      paint(t);
+      return;
+    }
+    let raf = 0;
+    let last = performance.now();
+    let cur = tRef.current;
+    const v = video.current;
+    if (v) {
+      v.currentTime = (bg.videoStart ?? 0) + (cur % secs);
+      void v.play().catch(() => {});
+    }
+    const tick = (now: number) => {
+      cur = (cur + (now - last) / 1000) % secs;
+      last = now;
+      if (v && v.currentTime > (bg.videoStart ?? 0) + secs) v.currentTime = bg.videoStart ?? 0;
+      paint(cur);
+      onT(cur);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, paint, secs]);
+
+  useEffect(() => {
+    if (!playing) paint(t);
+  }, [t, playing, paint]);
+
+  return <canvas ref={ref} width={W * 2} height={H * 2} className="motion" />;
+}
+
+/** Смужка під полотном: грати петлю, повзунок часу. */
+function LoopBar({ secs, t, playing, frames, onPlay, onT }: { secs: number; t: number; playing: boolean; frames: boolean; onPlay: () => void; onT: (v: number) => void }) {
+  return (
+    <div className="loopbar">
+      <button className="playbtn" onClick={onPlay} aria-label={playing ? e.pauseLoop : e.playLoop} title={playing ? e.pauseLoop : e.playLoop}>
+        {playing ? (
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <rect x="3" y="2" width="3" height="10" rx="1" fill="currentColor" />
+            <rect x="8" y="2" width="3" height="10" rx="1" fill="currentColor" />
+          </svg>
+        ) : (
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M4 2 L12 7 L4 12 Z" fill="currentColor" />
+          </svg>
+        )}
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={secs}
+        step={0.05}
+        value={t % secs}
+        style={{ "--p": `${((t % secs) / secs) * 100}%` } as CSSProperties}
+        onChange={(x) => onT(Number(x.target.value))}
+        aria-label={e.loopLen}
+      />
+      <span className="mono">
+        {fmtTime(t % secs)} / {fmtTime(secs)}
+      </span>
+      <span className="muted">{e.loops}</span>
+      {frames && <span className="muted small note">{e.framesNote}</span>}
     </div>
   );
 }
@@ -1864,6 +2169,7 @@ function ScreenPanel({
             </Field>
           )}
           <span className="muted">{e.selectHint}</span>
+          {main && <TemplateGrid design={design} />}
           <BgField bg={sc.bg} app={app} onBg={onBg} screen={sc.id} />
           <LookCard design={design} />
           <Field label={e.after}>

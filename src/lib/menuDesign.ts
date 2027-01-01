@@ -2,6 +2,7 @@
 // шаблон меню глав і вигляд підсвітки. Rust-частина (крейт dvdino-menu) малює з цього
 // сторінки меню й диск. Координати — у кадрі 720×540 (4:3, квадратні пікселі).
 import type { AfterVideo, MenuPreset } from "./api";
+import type { Anim } from "./motion";
 
 export type FontId = "manropeXbold" | "manrope" | "inter" | "serif" | "mono";
 export type ElKind = "text" | "button" | "bar";
@@ -48,8 +49,29 @@ export type El = {
   frame?: StoredFrame;
 };
 
-/** Фон: готовий (`preset`), свій суцільний колір (`color`) або фото (важливіше за все). */
-export type Bg = { preset: MenuPreset; picture: string | null; dim: number; color?: string | null };
+/** Фон: готовий (`preset`), свій суцільний колір (`color`), фото або своє відео (важливіше за все).
+ * Етап 5: анімація поверх фону й петля рухомого меню. */
+export type Bg = {
+  preset: MenuPreset;
+  picture: string | null;
+  dim: number;
+  color?: string | null;
+  video?: string | null;
+  /** З якої секунди відео брати відрізок. */
+  videoStart?: number;
+  /** Тривалість свого відео (для повзунка початку). */
+  videoDuration?: number;
+  anim?: Anim;
+  /** Довжина петлі, 5–30 с. */
+  loopSecs?: number;
+  /** Кінець відео перетікає в початок. */
+  smooth?: boolean;
+  /** Звук зі свого відео. */
+  sound?: boolean;
+};
+
+/** Меню рухається: анімація або своє відео. */
+export const bgMoving = (b: Bg) => (!!b.anim && b.anim !== "none") || !!b.video;
 export type Screen = { id: string; name: string; bg: Bg; elements: El[] };
 export type GridRect = { x: number; y: number; w: number; h: number };
 export type Frame = "rounded" | "square" | "circle" | "photo";
@@ -70,6 +92,8 @@ export type ChapterTpl = {
   pickerPictures?: boolean;
   /** Свої місця кадрів у меню вибору відео. */
   pickerSlots?: (GridRect | null)[];
+  /** Колір підписів глав (етап 5, шаблони на світлому фоні); нема — білий. */
+  labelColor?: string | null;
 };
 
 export type MenuDesign = {
@@ -83,6 +107,8 @@ export type MenuDesign = {
   tabOrder?: string[];
   /** Напрямні на полотні (координати кадру 720×540). */
   guides?: { v: number[]; h: number[] };
+  /** Останній вибраний шаблон (етап 5). */
+  template?: string;
 };
 
 /** Те, що йде в Rust (тип Doc у src-tauri/menu/src/model.rs). */

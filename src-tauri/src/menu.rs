@@ -38,6 +38,25 @@ pub struct MenuPreview {
     pub pages: Vec<PageInfo>,
     /// Перевірки всіх сторінок.
     pub problems: Vec<Problem>,
+    /// Для рухомого меню — шари, з яких редактор сам складає анімацію.
+    pub motion: Option<MotionPreview>,
+    /// Скільки секунд рухомих меню на всьому диску (для розрахунку місця).
+    pub moving_secs: f64,
+}
+
+/// Шари рухомого меню для перегляду: фон, кадри свого відео й написи з підсвіткою.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionPreview {
+    /// Фон 720×540 без затемнення й написів (PNG).
+    pub base: String,
+    /// Кадри свого відео (JPEG 360×270), `fps` кадрів на секунду; порожньо — фон нерухомий.
+    pub frames: Vec<String>,
+    pub fps: f32,
+    /// Написи, кнопки й підсвічена кнопка на прозорому тлі (PNG 720×540).
+    pub overlay: String,
+    /// Колір підсвітки для анімацій.
+    pub highlight: String,
 }
 
 fn last_line(stderr: &[u8]) -> String {
@@ -158,11 +177,95 @@ fn thumbnail(dir: Option<&Path>, src: &Path, at: f64) -> Option<Pixmap> {
     Some(pm)
 }
 
+type VideoCache = HashMap<(PathBuf, u64), Pixmap>;
+static VIDEO_FRAMES: Mutex<Option<VideoCache>> = Mutex::new(None);
+
+/// Кадр свого відео-фону в момент `at`, обрізаний під 720×540 (з кешем).
+pub fn video_frame(dir: Option<&Path>, src: &str, at: f64) -> Result<Pixmap, String> {
+    let key = (PathBuf::from(src), (at.max(0.0) * 1000.0).round() as u64);
+    if let Some(p) = VIDEO_FRAMES.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&key).cloned())) {
+        return Ok(p);
+    }
+    if !Path::new(src).is_file() {
+        return Err(format!("Video not found: {src}"));
+    }
+    let ffmpeg = tools::resolve(dir, "ffmpeg").ok_or("FFmpeg not found")?;
+    let out = temp_dir()?.join(format!("menu-video-{}.png", std::process::id()));
+    let o = tools::command(&ffmpeg)
+        .args(["-hide_banner", "-nostdin", "-y", "-ss", &format!("{:.3}", at.max(0.0)), "-i", src])
+        .args(["-vf", "scale=iw*sar:ih,scale=720:540:force_original_aspect_ratio=increase,crop=720:540,format=rgba", "-frames:v", "1", "-update", "1"])
+        .arg(&out)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("Couldn't start FFmpeg: {e}"))?;
+    let pm = if o.status.success() { Pixmap::load_png(&out).map_err(|e| e.to_string()) } else { Err(last_line(&o.stderr)) };
+    let _ = std::fs::remove_file(&out);
+    let pm = pm.map_err(|e| format!("Couldn't take a frame from the background video ({e})"))?;
+    if let Ok(mut g) = VIDEO_FRAMES.lock() {
+        let m = g.get_or_insert_with(HashMap::new);
+        if m.len() > 16 {
+            m.clear();
+        }
+        m.insert(key, pm.clone());
+    }
+    Ok(pm)
+}
+
+const PREVIEW_FPS: f32 = 4.0;
+type StripCache = HashMap<(PathBuf, u64, u8), Vec<String>>;
+static STRIPS: Mutex<Option<StripCache>> = Mutex::new(None);
+
+/// Кадри відрізка свого відео для перегляду в редакторі: 4 кадри на секунду, 360×270 JPEG.
+fn video_strip(dir: Option<&Path>, src: &str, start: f64, secs: u8) -> Result<Vec<String>, String> {
+    let key = (PathBuf::from(src), (start.max(0.0) * 1000.0).round() as u64, secs);
+    if let Some(v) = STRIPS.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&key).cloned())) {
+        return Ok(v);
+    }
+    let ffmpeg = tools::resolve(dir, "ffmpeg").ok_or("FFmpeg not found")?;
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let out = temp_dir()?.join(format!("menu-strip-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let vf = format!("fps={PREVIEW_FPS},scale=iw*sar:ih,scale=360:270:force_original_aspect_ratio=increase,crop=360:270");
+    let o = tools::command(&ffmpeg)
+        .args(["-hide_banner", "-nostdin", "-y", "-ss", &format!("{:.3}", start.max(0.0)), "-t", &secs.to_string(), "-i", src])
+        .args(["-an", "-vf", &vf, "-q:v", "6"])
+        .arg(out.join("f%03d.jpg"))
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("Couldn't start FFmpeg: {e}"));
+    let mut names: Vec<PathBuf> = std::fs::read_dir(&out).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
+    names.sort();
+    let frames: Vec<String> = names
+        .iter()
+        .filter_map(|p| std::fs::read(p).ok())
+        .map(|b| format!("data:image/jpeg;base64,{}", dvdino_menu::base64(&b)))
+        .collect();
+    let _ = std::fs::remove_dir_all(&out);
+    let o = o?;
+    if frames.is_empty() {
+        return Err(format!("Couldn't read the background video ({})", last_line(&o.stderr)));
+    }
+    if let Ok(mut g) = STRIPS.lock() {
+        let m = g.get_or_insert_with(HashMap::new);
+        if m.len() > 4 {
+            m.clear();
+        }
+        m.insert(key, frames.clone());
+    }
+    Ok(frames)
+}
+
 /// Готує фото й кадри для сторінок. Кадри беруться паралельно (кілька FFmpeg одразу).
 pub fn load_assets(dir: Option<&Path>, doc: &Doc, pages: &[&Page]) -> Result<Assets, String> {
     let mut a = Assets::default();
     let mut want: Vec<(usize, f64)> = Vec::new();
     for p in pages {
+        if let Some(v) = p.bg.video_path() {
+            if !a.video_frames.contains_key(v) {
+                a.video_frames.insert(v.to_string(), video_frame(dir, v, p.bg.video_start)?);
+            }
+        }
         let (pics, thumbs) = p.needs();
         for pic in pics {
             if let std::collections::hash_map::Entry::Vacant(e) = a.pictures.entry(pic) {
@@ -216,7 +319,29 @@ pub fn preview(dir: Option<&Path>, req: &MenuRequest, key: &str, selected: Optio
     let hl = dvdino_menu::parse_hex(&doc.highlight).unwrap_or(dvdino_menu::LIME);
     let pm = dvdino_menu::render_preview(page, doc.look, hl, &assets, selected, pressed);
     let infos = pages.iter().map(|p| PageInfo { key: p.key.clone(), name: p.name.clone(), kind: p.kind.clone() }).collect();
-    Ok(MenuPreview { png: dvdino_menu::png_data_url(&pm)?, page: page.clone(), pages: infos, problems })
+    let motion = if page.bg.moving() {
+        let mut over = dvdino_menu::render_overlay(page, &assets);
+        if let Some(b) = selected.filter(|b| *b < page.buttons.len()) {
+            let fill = if pressed { dvdino_menu::select_rgb(hl) } else { hl };
+            let sub = dvdino_menu::render_subpicture(page, doc.look, fill, dvdino_menu::H as u32, Some(b));
+            over.draw_pixmap(0, 0, sub.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+        }
+        let frames = match page.bg.video_path() {
+            Some(v) => video_strip(dir, v, page.bg.video_start, page.bg.loop_len() as u8)?,
+            None => Vec::new(),
+        };
+        Some(MotionPreview {
+            base: dvdino_menu::png_data_url(&dvdino_menu::render_base(page, &assets))?,
+            frames,
+            fps: PREVIEW_FPS,
+            overlay: dvdino_menu::png_data_url(&over)?,
+            highlight: format!("#{:02X}{:02X}{:02X}", hl[0], hl[1], hl[2]),
+        })
+    } else {
+        None
+    };
+    let moving_secs = pages.iter().filter(|p| p.bg.moving()).map(|p| f64::from(p.bg.loop_len())).sum();
+    Ok(MenuPreview { png: dvdino_menu::png_data_url(&pm)?, page: page.clone(), pages: infos, problems, motion, moving_secs })
 }
 
 #[cfg(test)]

@@ -66,6 +66,19 @@ impl Standard {
             Standard::Ntsc => "ntsc-dvd",
         }
     }
+    /// Кадрів за секунду (для рухомого меню).
+    pub fn fps(self) -> f64 {
+        match self {
+            Standard::Pal => 25.0,
+            Standard::Ntsc => 30000.0 / 1001.0,
+        }
+    }
+    fn rate(self) -> &'static str {
+        match self {
+            Standard::Pal => "25",
+            Standard::Ntsc => "30000/1001",
+        }
+    }
     pub fn dvdauthor_format(self) -> &'static str {
         match self {
             Standard::Pal => "pal",
@@ -80,13 +93,26 @@ pub fn estimate_bytes(seconds: f64, video_kbps: u32) -> u64 {
     (bits / 8.0 * MUX_OVERHEAD).ceil() as u64
 }
 
+/// Бітрейт рухомого меню (відео + звук), кбіт/с.
+pub const MENU_MOTION_KBPS: u32 = 6000;
+
+/// Скільки місця займуть рухомі меню загальною тривалістю `seconds`.
+pub fn menu_bytes(seconds: f64) -> u64 {
+    estimate_bytes(seconds, MENU_MOTION_KBPS)
+}
+
 /// Бітрейт відео для «Авто»: найвищий, з яким усе вміщається, у межах 2–9 Мбіт/с.
 pub fn auto_kbps(total_seconds: f64, disc: DiscType) -> u32 {
+    auto_kbps_with(total_seconds, disc, 0)
+}
+
+/// Те саме, але частину диска вже займають рухомі меню (`reserved` байтів).
+pub fn auto_kbps_with(total_seconds: f64, disc: DiscType, reserved: u64) -> u32 {
     if total_seconds <= 0.0 {
         return MAX_VIDEO_KBPS;
     }
     // 3,5 % запасу (кодер іноді трохи перевищує середній бітрейт) + місце на службові файли.
-    let usable = disc.capacity_bytes() as f64 * 0.965 - 4.0 * 1024.0 * 1024.0;
+    let usable = disc.capacity_bytes() as f64 * 0.965 - 4.0 * 1024.0 * 1024.0 - reserved as f64;
     let total_kbps = usable * 8.0 / MUX_OVERHEAD / total_seconds / 1000.0;
     let video = total_kbps - f64::from(AUDIO_KBPS);
     (video.floor().max(0.0) as u32).clamp(MIN_VIDEO_KBPS, MAX_VIDEO_KBPS)
@@ -112,11 +138,21 @@ pub struct Plan {
     pub sizes: Vec<u64>,
 }
 
+#[cfg(test)]
 pub fn plan(durations: &[f64], disc: DiscType, q: Quality) -> Plan {
+    plan_with_menus(durations, disc, q, 0.0)
+}
+
+/// План диска, коли є рухомі меню загальною тривалістю `menu_seconds` (нерухомі — майже 0).
+pub fn plan_with_menus(durations: &[f64], disc: DiscType, q: Quality, menu_seconds: f64) -> Plan {
     let total_seconds: f64 = durations.iter().sum();
-    let kbps = video_kbps(q, total_seconds, disc);
+    let menus = menu_bytes(menu_seconds);
+    let kbps = match q {
+        Quality::Auto => auto_kbps_with(total_seconds, disc, menus),
+        _ => video_kbps(q, total_seconds, disc),
+    };
     let sizes: Vec<u64> = durations.iter().map(|d| estimate_bytes(*d, kbps)).collect();
-    let total_bytes = sizes.iter().sum::<u64>() + 1024 * 1024;
+    let total_bytes = sizes.iter().sum::<u64>() + 1024 * 1024 + menus;
     let capacity_bytes = disc.capacity_bytes();
     Plan { video_kbps: kbps, total_seconds, total_bytes, capacity_bytes, fits: total_bytes <= capacity_bytes, sizes }
 }
@@ -214,6 +250,55 @@ pad={sq_w}:{h}:(ow-iw)/2:(oh-ih)/2:black,scale=720:{h},setsar=1,setdar=4/3"
 /// Початки глав для dvdauthor: "0:00:00,0:05:00".
 pub fn chapters_csv(marks: &[f64]) -> String {
     marks.iter().map(|m| hms(*m)).collect::<Vec<_>>().join(",")
+}
+
+/// FFmpeg читає відрізок свого відео-фону й віддає сирі кадри 720×540 RGBA у stdout
+/// (обрізані під 4:3, з частотою кадрів диска).
+pub fn menu_video_decode_args(src: &str, start: f64, seconds: f64, std: Standard) -> Vec<String> {
+    let vf = format!(
+        "scale=iw*sar:ih,scale=720:540:force_original_aspect_ratio=increase,crop=720:540,fps={},format=rgba",
+        std.rate()
+    );
+    [
+        "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", &format!("{:.3}", start.max(0.0)), "-t", &format!("{seconds:.3}"), "-i", src,
+        "-an", "-sn", "-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba", "-",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// Звук для рухомого меню: відрізок свого відео з короткими згасаннями на краях або тиша.
+pub struct MenuAudio {
+    pub src: String,
+    pub start: f64,
+}
+
+/// FFmpeg кодує рухоме меню: сирі кадри 720×540 RGBA зі stdin → MPEG-2 для DVD.
+pub fn menu_motion_args(output: &str, std: Standard, seconds: f64, audio: Option<&MenuAudio>) -> Vec<String> {
+    let h = std.height();
+    let secs = format!("{seconds:.3}");
+    let mut a: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "720x540", "-framerate", std.rate(), "-i", "-"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    match audio {
+        Some(au) => {
+            a.extend(["-ss".into(), format!("{:.3}", au.start.max(0.0)), "-t".into(), secs.clone(), "-i".into(), au.src.clone()]);
+            let fade = (seconds / 10.0).min(0.4);
+            a.extend(["-af".into(), format!("afade=t=in:d={fade:.2},afade=t=out:st={:.3}:d={fade:.2}", (seconds - fade).max(0.0))]);
+        }
+        None => a.extend(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"].iter().map(|s| s.to_string())),
+    }
+    a.extend(
+        [
+            "-map", "0:v:0", "-map", "1:a:0", "-t", &secs, "-vf", &format!("scale=720:{h}:flags=bicubic,setsar=1,setdar=4/3"), "-target", std.ffmpeg_target(),
+            "-aspect", "4:3", "-b:v", &format!("{}k", MENU_MOTION_KBPS - AUDIO_KBPS), "-c:a", "ac3", "-b:a", &format!("{AUDIO_KBPS}k"), "-ar", "48000", "-ac", "2", output,
+        ]
+        .iter()
+        .map(|s| s.to_string()),
+    );
+    a
 }
 
 /// Аргументи FFmpeg для меню: нерухомий кадр із PNG на 2 секунди з тишею (dvdauthor тримає його на екрані).
@@ -379,5 +464,15 @@ mod tests {
         assert_eq!(parse_progress_line("out_time_us=1500000"), Some(1.5));
         assert_eq!(parse_progress_line("out_time_us=N/A"), None);
         assert_eq!(parse_progress_line("progress=continue"), None);
+    }
+
+    #[test]
+    fn moving_menus_take_disc_space() {
+        let plain = plan(&[7000.0], DiscType::Dvd5, Quality::Auto);
+        let with = plan_with_menus(&[7000.0], DiscType::Dvd5, Quality::Auto, 120.0);
+        assert!(with.video_kbps < plain.video_kbps);
+        assert!(with.fits);
+        assert!(with.total_bytes > plain.total_bytes - 200_000_000);
+        assert!(menu_bytes(15.0) > 10_000_000 && menu_bytes(15.0) < 13_000_000);
     }
 }

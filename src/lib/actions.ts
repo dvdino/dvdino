@@ -93,6 +93,37 @@ export async function pickMenuPicture(screen: string | null) {
   });
 }
 
+/** Своє відео для фону екрана `screen` (id) або меню глав (`null`): рухоме меню-петля. */
+export async function pickMenuVideo(screen: string | null) {
+  const e = t.pages.editor;
+  let path: string | null = null;
+  let duration = 60;
+  if (api.MOCK) {
+    const [f] = await api.browserPick("video/*", false);
+    if (!f) return;
+    path = `${URL.createObjectURL(f)}#${f.name}`;
+  } else {
+    const r = await open({ multiple: false, title: e.videoTitle, filters: [{ name: e.videoFilter, extensions: VIDEO_EXT }] });
+    if (!r || Array.isArray(r)) return;
+    path = r;
+    const [p] = await api.probeVideos([r]);
+    if (p?.error || !p?.info) return;
+    duration = p.info.duration;
+  }
+  editDesign((d) => {
+    const bg = screen === null ? d.chapters.bg : d.screens.find((x) => x.id === screen)?.bg;
+    if (bg) {
+      bg.video = path;
+      bg.videoDuration = duration;
+      bg.videoStart = duration > 40 ? 10 : 0;
+      bg.loopSecs ??= 15;
+      bg.smooth ??= true;
+      if (bg.dim === 0) bg.dim = 20;
+    }
+    return d;
+  });
+}
+
 const FONT_EXT = ["ttf", "otf", "ttc", "otc"];
 
 /** Свій файл шрифту для напису. Повертає шлях і назву (з імені файлу). */
@@ -148,7 +179,8 @@ export function setChapterMarks(id: string, marks: number[] | undefined, names: 
 
 export async function refreshPlan() {
   const s = getState();
-  const plan = await api.planDisc(readyVideos(s).map((v) => v.duration), s.disc, s.quality);
+  const menuSecs = s.menuOn ? (s.menuStatus?.movingSecs ?? 0) : 0;
+  const plan = await api.planDisc(readyVideos(s).map((v) => v.duration), s.disc, s.quality, menuSecs);
   update({ plan });
 }
 

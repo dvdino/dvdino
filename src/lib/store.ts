@@ -59,7 +59,7 @@ export type State = {
   menuAfter: AfterVideo;
   // Нижче — не зберігається.
   /** Що показали перевірки меню востаннє: скільки сторінок і чи щось не дає записати диск. */
-  menuStatus: { pages: number; blocking: string | null } | null;
+  menuStatus: { pages: number; blocking: string | null; movingSecs?: number } | null;
   plan: Plan | null;
   drives: Drive[] | null;
   drivesBusy: boolean;
@@ -183,7 +183,9 @@ export const readyVideos = (s: State) => s.videos.filter((v) => !v.loading && !v
 
 // ── Меню ────────────────────────────────────────────────
 export const HIGHLIGHTS = ["#AEFF00", "#FFFFFF", "#3DD9FF", "#FFC83D"];
-export const PRESETS: MenuPreset[] = ["night", "graphite", "ocean", "forest", "plum"];
+export const PRESETS: MenuPreset[] = [
+  "night", "graphite", "ocean", "forest", "plum", "sunset", "aurora", "midnight", "ember", "dots", "stripes", "sand", "paper", "rose", "sky",
+];
 
 export const stripExt = (n: string) => n.replace(/\.[^./\\]+$/, "");
 export const videoLabel = (v: Video) => v.label ?? stripExt(v.name);

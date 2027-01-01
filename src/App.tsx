@@ -25,10 +25,12 @@ export function App() {
   const plan = useStore((s) => s.plan);
   // Ключ для перерахунку: тривалості готових відео.
   const durKey = useStore((s) => readyVideos(s).map((v) => v.duration).join(","));
+  // Рухомі меню теж займають місце на диску.
+  const menuSecs = useStore((s) => (s.menuOn ? (s.menuStatus?.movingSecs ?? 0) : 0));
 
   useEffect(() => {
     void refreshPlan();
-  }, [durKey, disc, quality]);
+  }, [durKey, disc, quality, menuSecs]);
 
   useEffect(() => {
     let off: (() => void) | undefined;

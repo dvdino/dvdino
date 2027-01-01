@@ -2,7 +2,8 @@
 // Rust-крейт dvdino-menu — розставляє елементи, малює меню на полотні й перевіряє його.
 // У програмі меню завжди малює Rust; тут — наближення, щоб можна було клацати редактор.
 import type { MenuItem, MenuPage, MenuPreview, PageKind, Problem, Target } from "./api";
-import type { Doc, RustEl } from "./menuDesign";
+import { bgMoving, type Doc, type RustEl } from "./menuDesign";
+import { drawPreset } from "./motion";
 
 const W = 720;
 const H = 540;
@@ -105,7 +106,7 @@ type Page = {
   items: Item[];
 };
 
-function textGrid(r: { x: number; y: number; w: number; h: number }, labels: string[], targets: Target[]): Item[] {
+function textGrid(r: { x: number; y: number; w: number; h: number }, labels: string[], targets: Target[], color = "#FFFFFF"): Item[] {
   const n = Math.max(1, labels.length);
   const cols = n > 6 ? 2 : 1;
   const rows = Math.ceil(n / cols);
@@ -122,7 +123,7 @@ function textGrid(r: { x: number; y: number; w: number; h: number }, labels: str
         y: r.y + (i % rows) * step,
         size,
         font: "manrope",
-        color: "#FFFFFF",
+        color,
         align: "left",
         action: { type: "none" },
         icon: "none",
@@ -146,14 +147,15 @@ function thumbGrid(t: Doc["chapters"], per: number, cellsIn: Cell[], slots: (Doc
   let tw = (r.w - 20 * (cols - 1)) / cols;
   let th = tw * 0.75;
   let ls = lsOf(tw);
-  const avail = (r.h - 12 * (rows - 1)) / rows;
+  const photo = frame === "photo" ? 12 : 0;
+  const avail = (r.h - 12 * (rows - 1)) / rows - photo;
   if (th + ls * 1.75 > avail)
     for (let k = 0; k < 4; k++) {
       th = Math.max(20, avail - ls * 1.75);
       tw = th / 0.75;
       ls = lsOf(tw);
     }
-  const ch_ = th + ls * 1.75;
+  const ch_ = th + ls * 1.75 + photo;
   const gx = cols > 1 ? Math.min(28, Math.max(0, (r.w - tw * cols) / (cols - 1))) : 0;
   const gy = rows > 1 ? Math.min(18, Math.max(0, (r.h - ch_ * rows) / (rows - 1))) : 0;
   const x0 = r.x + Math.max(0, (r.w - (tw * cols + gx * (cols - 1))) / 2);
@@ -182,7 +184,7 @@ function thumbGrid(t: Doc["chapters"], per: number, cellsIn: Cell[], slots: (Doc
       font: "manrope",
       size: l,
       spacing: 0,
-      color: "#FFFFFF",
+      color: t.labelColor || "#FFFFFF",
       textX,
       baseline: y + h + l * 1.45 + pad,
       icon: "none",
@@ -324,6 +326,7 @@ function expand(doc: Doc): Page[] {
           t.grid,
           withCh.map((v) => doc.videos[v].label),
           withCh.map((v) => ({ type: "page", page: first.get(v)![0] })),
+          t.labelColor || "#FFFFFF",
         );
     items.push(gridItem(), ...tpl(t.pickerTitle, "CHOOSE A VIDEO", null, null));
     pages.push({
@@ -360,6 +363,7 @@ function expand(doc: Doc): Page[] {
             t.grid,
             slice.map(([i, c]) => (names ? c.name.trim() || `Chapter ${i + 1}` : `Chapter ${i + 1} · ${hms(c.at)}`)),
             slice.map(([i]) => ({ type: "chapter", video: v, chapter: i })),
+            t.labelColor || "#FFFFFF",
           );
       items.push(
         gridItem(),
@@ -417,13 +421,6 @@ function nav(r: { x: number; y: number; w: number; h: number }[]): [number, numb
   });
 }
 
-const PRESET: Record<string, [string, string, string, number, number, number]> = {
-  night: ["#0B0C0E", "#101614", "174,255,0", 0.86, 0.92, 0.22],
-  graphite: ["#2E2E35", "#141416", "255,255,255", 0.15, 0.1, 0.07],
-  ocean: ["#0B3A5E", "#06121F", "61,217,255", 0.85, 0.9, 0.16],
-  forest: ["#0F3B2B", "#07140F", "46,230,166", 0.85, 0.9, 0.14],
-  plum: ["#3B1442", "#120616", "255,107,213", 0.85, 0.9, 0.13],
-};
 const THUMBS = [
   ["#7FB7E6", "#2E6E8E"],
   ["#B9D2E8", "#3B5A3A"],
@@ -487,57 +484,40 @@ function drawLabel(g: CanvasRenderingContext2D, it: Item, color: string) {
   (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = "0px";
 }
 
-function draw(page: Page, buttons: Item[], doc: Doc, selected: number | null, pressed: boolean): string {
+type Parts = { base: boolean; dim: boolean; items: boolean };
+const ALL: Parts = { base: true, dim: true, items: true };
+
+function draw(page: Page, buttons: Item[], doc: Doc, selected: number | null, pressed: boolean, parts: Parts = ALL): string {
   const g = c2d();
   g.setTransform(2, 0, 0, 2, 0, 0);
-  const [a, b, glow, gx, gy, ga] = PRESET[page.bg.preset] ?? PRESET.night;
-  const lin = page.bg.preset === "night" ? g.createLinearGradient(0, 0, W, H) : g.createLinearGradient(0, 0, 0, H);
-  lin.addColorStop(0, a);
-  lin.addColorStop(1, b);
-  g.fillStyle = lin;
-  g.fillRect(0, 0, W, H);
-  const rad = g.createRadialGradient(gx * W, gy * H, 0, gx * W, gy * H, 558);
-  rad.addColorStop(0, `rgba(${glow},${ga})`);
-  rad.addColorStop(0.55, `rgba(${glow},${ga * 0.28})`);
-  rad.addColorStop(1, `rgba(${glow},0)`);
-  g.fillStyle = rad;
-  g.fillRect(0, 0, W, H);
-  if (page.bg.preset === "night" && !page.bg.picture) {
-    g.lineWidth = 2;
-    g.strokeStyle = "rgba(174,255,0,.07)";
-    for (const r of [150, 60]) {
-      g.beginPath();
-      g.arc(610, 300, r, 0, Math.PI * 2);
-      g.stroke();
-    }
-    g.lineWidth = 30;
-    g.strokeStyle = "rgba(255,255,255,.04)";
-    g.beginPath();
-    g.arc(610, 300, 105, 0, Math.PI * 2);
-    g.stroke();
-  }
-  if (!page.bg.picture && page.bg.color) {
-    g.fillStyle = page.bg.color;
-    g.fillRect(0, 0, W, H);
-  }
-  if (page.bg.picture) {
-    const img = pictures.get(page.bg.picture);
-    if (img && img.naturalWidth) {
-      // Як у програмі: заповнити кадр, зайве обрізати.
-      const k = Math.max(W / img.naturalWidth, H / img.naturalHeight);
-      const w = img.naturalWidth * k;
-      const h = img.naturalHeight * k;
-      g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
-    } else {
-      g.fillStyle = "#3A3A40";
+  g.clearRect(0, 0, W, H);
+  if (parts.base) {
+    if (page.bg.video) {
+      // У браузері кадр свого відео малює сама сторінка (тег video); тут — темна заглушка.
+      g.fillStyle = "#1A1A1E";
       g.fillRect(0, 0, W, H);
-    }
+    } else if (page.bg.picture) {
+      const img = pictures.get(page.bg.picture);
+      if (img && img.naturalWidth) {
+        // Як у програмі: заповнити кадр, зайве обрізати.
+        const k = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+        const w = img.naturalWidth * k;
+        const h = img.naturalHeight * k;
+        g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+      } else {
+        g.fillStyle = "#3A3A40";
+        g.fillRect(0, 0, W, H);
+      }
+    } else if (page.bg.color) {
+      g.fillStyle = page.bg.color;
+      g.fillRect(0, 0, W, H);
+    } else drawPreset(g, page.bg.preset);
   }
-  if (page.bg.dim > 0) {
+  if (parts.dim && page.bg.dim > 0) {
     g.fillStyle = `rgba(0,0,0,${Math.min(80, page.bg.dim) / 100})`;
     g.fillRect(0, 0, W, H);
   }
-  for (const it of page.items) {
+  for (const it of parts.items ? page.items : []) {
     if (it.kind === "grid") continue;
     if (it.kind === "bar") {
       g.fillStyle = it.color;
@@ -574,7 +554,7 @@ function draw(page: Page, buttons: Item[], doc: Doc, selected: number | null, pr
   }
   const hl = doc.highlight;
   const fill = pressed ? (hl.toUpperCase() === "#FFFFFF" ? "#AEFF00" : "#FFFFFF") : hl;
-  const b0 = selected !== null ? buttons[selected] : null;
+  const b0 = selected !== null && parts.items ? buttons[selected] : null;
   if (b0) {
     if (b0.thumb) {
       const t = b0.thumb;
@@ -671,8 +651,21 @@ export async function mockPreview(doc: Doc, key: string, selected: number | null
     buttons,
     nav: nav(bItems),
   };
+  const selB = selected !== null && selected < bItems.length ? selected : null;
+  const motion = bgMoving(p.bg)
+    ? {
+        base: draw(p, bItems, doc, selB, pressed, { base: true, dim: false, items: false }),
+        frames: [],
+        fps: 4,
+        overlay: draw(p, bItems, doc, selB, pressed, { base: false, dim: false, items: true }),
+        highlight: doc.highlight,
+        videoUrl: p.bg.video ? p.bg.video.split("#")[0] : undefined,
+      }
+    : null;
   return {
-    png: draw(p, bItems, doc, selected !== null && selected < bItems.length ? selected : null, pressed),
+    motion,
+    movingSecs: pages.filter((x) => bgMoving(x.bg)).reduce((a, x) => a + Math.min(30, Math.max(5, x.bg.loopSecs ?? 15)), 0),
+    png: draw(p, bItems, doc, selB, pressed),
     page,
     pages: pages.map((x) => ({ key: x.key, name: x.name, kind: x.kind })),
     problems: check(pages),

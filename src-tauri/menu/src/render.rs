@@ -5,7 +5,7 @@
 
 use crate::fonts::face;
 use crate::layout::{Item, ItemKind, Page, H, W};
-use crate::model::{Frame, Icon, Look, Preset};
+use crate::model::{Anim, Background, Frame, Icon, Look, Preset};
 use std::collections::HashMap;
 use tiny_skia::{
     Color, FillRule, GradientStop, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point, RadialGradient,
@@ -21,6 +21,8 @@ pub const LIME: [u8; 3] = [0xAE, 0xFF, 0x00];
 #[derive(Default)]
 pub struct Assets {
     pub pictures: HashMap<String, Pixmap>,
+    /// Перший кадр свого відео-фону (720×540) — для перегляду; ключ — шлях до відео.
+    pub video_frames: HashMap<String, Pixmap>,
     /// Ключ — (номер відео, час у мілісекундах).
     pub thumbs: HashMap<(usize, u64), Pixmap>,
 }
@@ -153,30 +155,145 @@ fn arrow_stroke(size: f32) -> Stroke {
     Stroke { width: (size * 0.11).max(1.5), line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() }
 }
 
+fn glow_at(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, c: &str, a: f32, t: Transform) {
+    let g = radial(cx, cy, r.max(1.0), &[(0.0, hex(c, a)), (1.0, hex(c, 0.0))]);
+    pm.fill_rect(full_rect(), &shader_paint(g), t, None);
+}
+
+fn fill_linear(pm: &mut Pixmap, diag: bool, stops: &[(f32, &str)], t: Transform) {
+    let st: Vec<(f32, Color)> = stops.iter().map(|(p, c)| (*p, hex(c, 1.0))).collect();
+    let sh = if diag { linear(0.0, 0.0, W, H, &st) } else { linear(0.0, 0.0, 0.0, H, &st) };
+    pm.fill_rect(full_rect(), &shader_paint(sh), t, None);
+}
+
 fn draw_preset(pm: &mut Pixmap, preset: Preset, t: Transform) {
     let r = full_rect();
-    let (a, b, glow, gx, gy, ga): (&str, &str, &str, f32, f32, f32) = match preset {
-        Preset::Night => ("#0B0C0E", "#101614", "#AEFF00", 0.86, 0.92, 0.22),
-        Preset::Graphite => ("#2E2E35", "#141416", "#FFFFFF", 0.15, 0.1, 0.07),
-        Preset::Ocean => ("#0B3A5E", "#06121F", "#3DD9FF", 0.85, 0.9, 0.16),
-        Preset::Forest => ("#0F3B2B", "#07140F", "#2EE6A6", 0.85, 0.9, 0.14),
-        Preset::Plum => ("#3B1442", "#120616", "#FF6BD5", 0.85, 0.9, 0.13),
+    let old = match preset {
+        Preset::Night => Some(("#0B0C0E", "#101614", "#AEFF00", 0.86, 0.92, 0.22)),
+        Preset::Graphite => Some(("#2E2E35", "#141416", "#FFFFFF", 0.15, 0.1, 0.07)),
+        Preset::Ocean => Some(("#0B3A5E", "#06121F", "#3DD9FF", 0.85, 0.9, 0.16)),
+        Preset::Forest => Some(("#0F3B2B", "#07140F", "#2EE6A6", 0.85, 0.9, 0.14)),
+        Preset::Plum => Some(("#3B1442", "#120616", "#FF6BD5", 0.85, 0.9, 0.13)),
+        _ => None,
     };
-    let base = if preset == Preset::Night {
-        linear(0.0, 0.0, W, H, &[(0.0, hex(a, 1.0)), (1.0, hex(b, 1.0))])
-    } else {
-        linear(0.0, 0.0, 0.0, H, &[(0.0, hex(a, 1.0)), (1.0, hex(b, 1.0))])
-    };
-    pm.fill_rect(r, &shader_paint(base), t, None);
-    let g = radial(gx * W, gy * H, 0.62 * 900.0, &[(0.0, hex(glow, ga)), (0.55, hex(glow, ga * 0.28)), (1.0, hex(glow, 0.0))]);
-    pm.fill_rect(r, &shader_paint(g), t, None);
-    if preset == Preset::Night {
-        let st = Stroke { width: 2.0, ..Stroke::default() };
-        for rad in [150.0, 60.0] {
-            pm.stroke_path(&circle(610.0, 300.0, rad), &solid(hex("#AEFF00", 0.07)), &st, t, None);
+    if let Some((a, b, glow, gx, gy, ga)) = old {
+        let base = if preset == Preset::Night {
+            linear(0.0, 0.0, W, H, &[(0.0, hex(a, 1.0)), (1.0, hex(b, 1.0))])
+        } else {
+            linear(0.0, 0.0, 0.0, H, &[(0.0, hex(a, 1.0)), (1.0, hex(b, 1.0))])
+        };
+        pm.fill_rect(r, &shader_paint(base), t, None);
+        let g = radial(gx * W, gy * H, 0.62 * 900.0, &[(0.0, hex(glow, ga)), (0.55, hex(glow, ga * 0.28)), (1.0, hex(glow, 0.0))]);
+        pm.fill_rect(r, &shader_paint(g), t, None);
+        if preset == Preset::Night {
+            let st = Stroke { width: 2.0, ..Stroke::default() };
+            for rad in [150.0, 60.0] {
+                pm.stroke_path(&circle(610.0, 300.0, rad), &solid(hex("#AEFF00", 0.07)), &st, t, None);
+            }
+            let wide = Stroke { width: 30.0, ..Stroke::default() };
+            pm.stroke_path(&circle(610.0, 300.0, 105.0), &solid(hex("#FFFFFF", 0.04)), &wide, t, None);
         }
-        let wide = Stroke { width: 30.0, ..Stroke::default() };
-        pm.stroke_path(&circle(610.0, 300.0, 105.0), &solid(hex("#FFFFFF", 0.04)), &wide, t, None);
+        return;
+    }
+    match preset {
+        Preset::Sunset => {
+            fill_linear(pm, false, &[(0.0, "#FF9A5A"), (1.0, "#5B2A6E")], t);
+            glow_at(pm, 0.3 * W, 0.6 * H, 0.5 * W, "#FFD27A", 0.5, t);
+        }
+        Preset::Aurora => {
+            fill_linear(pm, false, &[(0.0, "#06121A"), (1.0, "#0A0A14")], t);
+            glow_at(pm, 0.3 * W, 0.3 * H, 0.6 * W, "#2EE6A6", 0.35, t);
+            glow_at(pm, 0.75 * W, 0.45 * H, 0.6 * W, "#8C6BFF", 0.3, t);
+        }
+        Preset::Midnight => {
+            fill_linear(pm, false, &[(0.0, "#0E1F45"), (1.0, "#061024")], t);
+            glow_at(pm, 560.0, 90.0, 300.0, "#7FB8FF", 0.18, t);
+            let mut rng = Rng::new(2);
+            for _ in 0..70 {
+                let (x, y, rr) = (rng.unit() * W, rng.unit() * H, 0.7 + rng.unit() * 1.3);
+                pm.fill_path(&circle(x, y, rr), &solid(hex("#FFFFFF", 0.35 + rng.unit() * 0.45)), FillRule::Winding, t, None);
+            }
+        }
+        Preset::Ember => {
+            fill_linear(pm, false, &[(0.0, "#2A0A06"), (1.0, "#0C0302")], t);
+            glow_at(pm, 0.5 * W, H, 0.8 * W, "#FF5A1F", 0.45, t);
+        }
+        Preset::Dots => {
+            pm.fill_rect(r, &solid(hex("#141416", 1.0)), t, None);
+            let dot = solid(hex("#3A3A42", 1.0));
+            let mut y = 9.0;
+            while y < H {
+                let mut x = 9.0;
+                while x < W {
+                    pm.fill_path(&circle(x, y, 1.6), &dot, FillRule::Winding, t, None);
+                    x += 18.0;
+                }
+                y += 18.0;
+            }
+        }
+        Preset::Stripes => {
+            pm.fill_rect(r, &solid(hex("#1B1B20", 1.0)), t, None);
+            let st = Stroke { width: 9.0, ..Stroke::default() };
+            let mut pb = PathBuilder::new();
+            let mut x = -H;
+            while x < W {
+                pb.move_to(x, H);
+                pb.line_to(x + H, 0.0);
+                x += 22.0;
+            }
+            if let Some(p) = pb.finish() {
+                pm.stroke_path(&p, &solid(hex("#26262D", 1.0)), &st, t, None);
+            }
+        }
+        Preset::Sand => fill_linear(pm, false, &[(0.0, "#F1E3C8"), (1.0, "#D9BF94")], t),
+        Preset::Paper => {
+            pm.fill_rect(r, &solid(hex("#F1E8D8", 1.0)), t, None);
+            let mut rng = Rng::new(9);
+            for _ in 0..300 {
+                let (x, y, rr) = (rng.unit() * W, rng.unit() * H, 0.8 + rng.unit() * 1.6);
+                pm.fill_path(&circle(x, y, rr), &solid(hex("#C9B89A", 0.25)), FillRule::Winding, t, None);
+            }
+        }
+        Preset::Rose => fill_linear(pm, true, &[(0.0, "#FFD9E2"), (1.0, "#F59BB4")], t),
+        Preset::Sky => fill_linear(pm, false, &[(0.0, "#CFE9FF"), (1.0, "#7FB8F0")], t),
+        Preset::Cinema => {
+            pm.fill_rect(r, &solid(hex("#0B0A10", 1.0)), t, None);
+            glow_at(pm, 360.0, 250.0, 380.0, "#E9C47A", 0.16, t);
+            glow_at(pm, 120.0, 460.0, 260.0, "#6B3BFF", 0.12, t);
+            let black = solid(hex("#000000", 1.0));
+            pm.fill_rect(Rect::from_xywh(0.0, 0.0, W, 60.0).unwrap(), &black, t, None);
+            pm.fill_rect(Rect::from_xywh(0.0, 480.0, W, 60.0).unwrap(), &black, t, None);
+        }
+        Preset::Tape => {
+            pm.fill_rect(r, &solid(hex("#0B0E2A", 1.0)), t, None);
+            glow_at(pm, 360.0, 270.0, 420.0, "#2B3BFF", 0.25, t);
+            let line = solid(hex("#000000", 0.16));
+            let mut y = 0.0;
+            while y < H {
+                pm.fill_rect(Rect::from_xywh(0.0, y, W, 1.2).unwrap(), &line, t, None);
+                y += 4.0;
+            }
+        }
+        Preset::Party => fill_linear(pm, true, &[(0.0, "#FF4F8B"), (0.55, "#FF8A3D"), (1.0, "#FFC93D")], t),
+        _ => {}
+    }
+}
+
+/// Однаковий у Rust і в TypeScript генератор випадкових чисел (mulberry32):
+/// частинки анімацій стоять на тих самих місцях у перегляді й на диску.
+pub struct Rng(u32);
+
+impl Rng {
+    pub fn new(seed: u32) -> Rng {
+        Rng(seed)
+    }
+    /// Число від 0 до 1.
+    pub fn unit(&mut self) -> f32 {
+        self.0 = self.0.wrapping_add(0x6D2B_79F5);
+        let mut t = self.0;
+        t = (t ^ (t >> 15)).wrapping_mul(t | 1);
+        t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
+        ((t ^ (t >> 14)) as f64 / 4_294_967_296.0) as f32
     }
 }
 
@@ -234,24 +351,53 @@ fn draw_label(pm: &mut Pixmap, it: &Item, paint: &Paint, t: Transform, thicken: 
     }
 }
 
+/// Сам фон (готовий, свій колір чи фото) без затемнення й написів.
+fn draw_base(pm: &mut Pixmap, bg: &Background, assets: &Assets, t: Transform) {
+    let video = bg.video_path().and_then(|v| assets.video_frames.get(v));
+    match video.or_else(|| bg.picture.as_ref().and_then(|p| assets.pictures.get(p))) {
+        Some(p) => draw_picture(pm, p, t),
+        None => match bg.color.as_deref().and_then(crate::layout::parse_hex) {
+            Some(c) => {
+                pm.fill_rect(full_rect(), &solid(color(c, 1.0)), t, None);
+            }
+            None => draw_preset(pm, bg.preset, t),
+        },
+    }
+}
+
+fn draw_dim(pm: &mut Pixmap, bg: &Background, t: Transform) {
+    let dim = f32::from(bg.dim.min(80)) / 100.0;
+    if dim > 0.0 {
+        pm.fill_rect(full_rect(), &solid(color([0, 0, 0], dim)), t, None);
+    }
+}
+
 /// Фон сторінки з усіма написами, кнопками (звичайними) і кадрами глав.
 /// `height` — 540 для перегляду, 576 (PAL) чи 480 (NTSC) для диска.
 pub fn render_background(page: &Page, assets: &Assets, height: u32) -> Pixmap {
     let mut pm = Pixmap::new(W as u32, height).expect("кадр");
     let t = scale_for(height);
-    match page.bg.picture.as_ref().and_then(|p| assets.pictures.get(p)) {
-        Some(p) => draw_picture(&mut pm, p, t),
-        None => match page.bg.color.as_deref().and_then(crate::layout::parse_hex) {
-            Some(c) => {
-                pm.fill_rect(full_rect(), &solid(color(c, 1.0)), t, None);
-            }
-            None => draw_preset(&mut pm, page.bg.preset, t),
-        },
-    }
-    let dim = f32::from(page.bg.dim.min(80)) / 100.0;
-    if dim > 0.0 {
-        pm.fill_rect(full_rect(), &solid(color([0, 0, 0], dim)), t, None);
-    }
+    draw_base(&mut pm, &page.bg, assets, t);
+    draw_dim(&mut pm, &page.bg, t);
+    draw_items(&mut pm, page, assets, height, t);
+    pm
+}
+
+/// Лише фон 720×540 (без затемнення й написів) — основа рухомого меню.
+pub fn render_base(page: &Page, assets: &Assets) -> Pixmap {
+    let mut pm = Pixmap::new(W as u32, H as u32).expect("кадр");
+    draw_base(&mut pm, &page.bg, assets, Transform::identity());
+    pm
+}
+
+/// Написи, кнопки й кадри на прозорому тлі 720×540 — вони лежать поверх рухомого фону.
+pub fn render_overlay(page: &Page, assets: &Assets) -> Pixmap {
+    let mut pm = Pixmap::new(W as u32, H as u32).expect("кадр");
+    draw_items(&mut pm, page, assets, H as u32, Transform::identity());
+    pm
+}
+
+fn draw_items(pm: &mut Pixmap, page: &Page, assets: &Assets, height: u32, t: Transform) {
     for it in &page.items {
         match it.kind {
             ItemKind::Grid => {}
@@ -283,12 +429,11 @@ pub fn render_background(page: &Page, assets: &Assets, height: u32) -> Pixmap {
                         }
                     }
                 }
-                draw_label(&mut pm, it, &solid(color(it.color, 1.0)), t, 0.0);
+                draw_label(pm, it, &solid(color(it.color, 1.0)), t, 0.0);
             }
-            ItemKind::Text | ItemKind::Button => draw_label(&mut pm, it, &solid(color(it.color, 1.0)), t, 0.0),
+            ItemKind::Text | ItemKind::Button => draw_label(pm, it, &solid(color(it.color, 1.0)), t, 0.0),
         }
     }
-    pm
 }
 
 /// Шар підсвітки для spumux. DVD показує підсвітку лише 4 кольорами разом із прозорим:
@@ -356,9 +501,178 @@ pub fn render_subpicture(page: &Page, look: Look, fill: [u8; 3], height: u32, on
     out
 }
 
+// ── Рух (етап 5) ─────────────────────────────────────────────
+// Кожна анімація — функція від частки петлі `tt` (0…1), тож кінець петлі збігається з
+// початком. Та сама математика є в src/lib/motion.ts для перегляду в редакторі.
+
+/// Що рухати на сторінці й якими кольорами.
+#[derive(Clone, Copy, Debug)]
+pub struct Motion {
+    pub anim: Anim,
+    pub highlight: [u8; 3],
+    /// Світлий готовий фон: частинки темніші.
+    pub light: bool,
+    /// Довжина петлі, секунди.
+    pub secs: f32,
+}
+
+impl Motion {
+    pub fn new(bg: &Background, highlight: [u8; 3]) -> Motion {
+        let own = bg.video_path().is_some() || bg.picture.is_some() || bg.color.is_some();
+        Motion { anim: bg.anim, highlight, light: !own && bg.preset.light(), secs: bg.loop_len() }
+    }
+}
+
+/// Скільки разів частинка зі швидкістю `v` (пікселів за секунду) проходить кадр за петлю — ціле число.
+fn laps(v: f32, secs: f32, span: f32) -> f32 {
+    (v * secs / span).round().max(1.0)
+}
+
+const TAU: f32 = std::f32::consts::TAU;
+
+fn wrap(v: f32, m: f32) -> f32 {
+    v.rem_euclid(m)
+}
+
+/// Наближення фону для «Slow zoom».
+pub fn zoom_scale(m: &Motion, tt: f32) -> f32 {
+    if m.anim == Anim::Zoom {
+        1.0 + 0.06 * (0.5 - 0.5 * (TAU * tt).cos())
+    } else {
+        1.0
+    }
+}
+
+/// Анімація за написами (світло, пил, сніг, конфеті, лінії).
+fn draw_behind(pm: &mut Pixmap, m: &Motion, tt: f32) {
+    let t = Transform::identity();
+    match m.anim {
+        Anim::Light => {
+            let cols: [[u8; 3]; 2] = [m.highlight, if m.light { [0xFF, 0xB3, 0x6B] } else { [0x3B, 0x6C, 0xFF] }];
+            for (k, c) in cols.iter().enumerate() {
+                let kf = k as f32;
+                let ang = TAU * (tt + kf * 0.5);
+                let cx = 470.0 - 120.0 * kf + 140.0 * ang.cos();
+                let cy = 300.0 + 90.0 * (ang * if k == 0 { -1.0 } else { 1.0 }).sin();
+                let a = if m.light { 0.3 } else { 0.35 };
+                let g = radial(cx, cy, 260.0, &[(0.0, color(*c, a)), (1.0, color(*c, 0.0))]);
+                pm.fill_rect(full_rect(), &shader_paint(g), t, None);
+            }
+        }
+        Anim::Dust => {
+            let c = if m.light { [0xC0, 0x8A, 0x3E] } else { WHITE };
+            let a = if m.light { 0.75 } else { 0.6 };
+            let mut rng = Rng::new(3);
+            for _ in 0..50 {
+                let (x0, y0, r, v, ph, tw0) = (rng.unit() * W, rng.unit() * H, 0.8 + rng.unit() * 2.2, 12.0 + rng.unit() * 24.0, rng.unit(), rng.unit());
+                let y = wrap(y0 - tt * H * laps(v, m.secs, H), H);
+                let x = x0 + 10.0 * (TAU * (2.0 * tt + ph)).sin();
+                let tw = 0.5 + 0.5 * (TAU * (3.0 * tt + tw0)).sin();
+                pm.fill_path(&circle(x, y, r), &solid(color(c, a * (0.3 + 0.7 * tw))), FillRule::Winding, t, None);
+            }
+        }
+        Anim::Snow => {
+            let c = if m.light { [0x9F, 0xB7, 0xD1] } else { WHITE };
+            let mut rng = Rng::new(5);
+            let span = H + 20.0;
+            for _ in 0..80 {
+                let (x0, y0, sz, v, ph) = (rng.unit() * W, rng.unit() * span, 2.0 + rng.unit() * 4.0, 30.0 + rng.unit() * 40.0, rng.unit());
+                let y = wrap(y0 + tt * span * laps(v, m.secs, span), span) - 10.0;
+                let x = x0 + 14.0 * (TAU * (2.0 * tt + ph)).sin();
+                pm.fill_path(&circle(x, y, sz * 0.6), &solid(color(c, 0.85)), FillRule::Winding, t, None);
+            }
+        }
+        Anim::Confetti => {
+            const COLS: [[u8; 3]; 5] = [[0xFF, 0xFF, 0xFF], [0x4B, 0x2B, 0xFF], [0x1F, 0xD1, 0xB2], [0xFF, 0xF1, 0x5C], [0xFF, 0x4F, 0x8B]];
+            let mut rng = Rng::new(7);
+            let span = H + 20.0;
+            for _ in 0..56 {
+                let (x0, y0, sz, v, ph, ci, turns, a0) = (
+                    rng.unit() * W,
+                    rng.unit() * span,
+                    2.5 + rng.unit() * 3.5,
+                    40.0 + rng.unit() * 40.0,
+                    rng.unit(),
+                    rng.unit(),
+                    1.0 + (rng.unit() * 3.0).floor(),
+                    rng.unit(),
+                );
+                let y = wrap(y0 + tt * span * laps(v, m.secs, span), span) - 10.0;
+                let x = x0 + 14.0 * (TAU * (2.0 * tt + ph)).sin();
+                let ang = 360.0 * (turns * tt + a0);
+                let c = COLS[((ci * 5.0) as usize).min(4)];
+                if let Some(r) = Rect::from_xywh(-sz, -sz * 0.4, sz * 2.0, sz * 0.8) {
+                    pm.fill_rect(r, &solid(color(c, 1.0)), Transform::from_rotate(ang).post_translate(x, y), None);
+                }
+            }
+        }
+        Anim::Lines => {
+            let n = 7;
+            for k in 0..n {
+                let kf = k as f32;
+                let ph = TAU * (tt + kf / n as f32);
+                let mut pb = PathBuilder::new();
+                let base = 330.0 + kf * 22.0;
+                let mut xs = -20.0;
+                pb.move_to(xs, base);
+                while xs <= 760.0 {
+                    let y = base + 28.0 * (xs / 120.0 + ph).sin() + 10.0 * (xs / 47.0 - ph * 2.0).sin();
+                    pb.line_to(xs, y);
+                    xs += 20.0;
+                }
+                if let Some(p) = pb.finish() {
+                    let a = 0.4 * (1.0 - kf / n as f32 * 0.6);
+                    pm.stroke_path(&p, &solid(color(m.highlight, a)), &Stroke { width: 1.6, ..Stroke::default() }, t, None);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Анімація поверх написів (плівкове зерно). `idx` — номер кадру: зерно щоразу інше.
+fn draw_front(pm: &mut Pixmap, m: &Motion, idx: u64) {
+    if m.anim != Anim::Grain {
+        return;
+    }
+    let t = Transform::identity();
+    let mut rng = Rng::new((idx as u32).wrapping_mul(2_654_435_761).wrapping_add(11));
+    for _ in 0..260 {
+        let (x, y, white, a) = ((rng.unit() * (W - 2.0)).floor(), (rng.unit() * (H - 2.0)).floor(), rng.unit() < 0.5, 0.25 + rng.unit() * 0.4);
+        if let Some(r) = Rect::from_xywh(x, y, 2.0, 2.0) {
+            let mut p = solid(color(if white { WHITE } else { [0, 0, 0] }, a));
+            p.anti_alias = false;
+            pm.fill_rect(r, &p, t, None);
+        }
+    }
+    let fl = 0.025 + 0.02 * (idx as f32 * 1.7).sin();
+    pm.fill_rect(full_rect(), &solid(color(WHITE, fl)), t, None);
+}
+
+/// Один кадр рухомого меню 720×540: фон (з наближенням), затемнення, анімація, написи.
+pub fn compose_frame(base: &Pixmap, overlay: &Pixmap, bg: &Background, m: &Motion, tt: f32, idx: u64) -> Pixmap {
+    let mut pm = Pixmap::new(W as u32, H as u32).expect("кадр");
+    let z = zoom_scale(m, tt);
+    let sx = W / base.width() as f32;
+    let sy = H / base.height() as f32;
+    let tr = Transform::from_translate(W / 2.0, H / 2.0).pre_scale(z, z).pre_translate(-W / 2.0, -H / 2.0).pre_scale(sx, sy);
+    let paint = PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..PixmapPaint::default() };
+    pm.draw_pixmap(0, 0, base.as_ref(), &paint, tr, None);
+    draw_dim(&mut pm, bg, Transform::identity());
+    draw_behind(&mut pm, m, tt);
+    pm.draw_pixmap(0, 0, overlay.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    draw_front(&mut pm, m, idx);
+    pm
+}
+
 /// Як сторінка виглядатиме на телевізорі з підсвіченою кнопкою (кадр 720×540).
 pub fn render_preview(page: &Page, look: Look, highlight: [u8; 3], assets: &Assets, selected: Option<usize>, pressed: bool) -> Pixmap {
-    let mut pm = render_background(page, assets, H as u32);
+    let mut pm = if page.bg.moving() {
+        let m = Motion::new(&page.bg, highlight);
+        compose_frame(&render_base(page, assets), &render_overlay(page, assets), &page.bg, &m, 0.1, 0)
+    } else {
+        render_background(page, assets, H as u32)
+    };
     if let Some(b) = selected.filter(|b| *b < page.buttons.len()) {
         let fill = if pressed { select_rgb(highlight) } else { highlight };
         let sub = render_subpicture(page, look, fill, H as u32, Some(b));
@@ -373,7 +687,7 @@ pub fn png_data_url(p: &Pixmap) -> Result<String, String> {
     Ok(format!("data:image/png;base64,{}", base64(&png)))
 }
 
-pub(crate) fn base64(data: &[u8]) -> String {
+pub fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {

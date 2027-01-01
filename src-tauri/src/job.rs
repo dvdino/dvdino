@@ -358,9 +358,14 @@ fn build_menu(ctx: &Ctx, work: &Path, req: &BuildRequest, m: &MenuRequest) -> Re
         save(dvdino_menu::render_subpicture(page, doc.look, sel, h, None), &selp)?;
         std::fs::write(work.join(&xml), dvdino_menu::spumux_xml(page, h, &hlp, &selp)).map_err(|e| format!("Couldn't write {xml}: {e}"))?;
 
-        let mut cmd = tools::command(&ffmpeg);
-        cmd.current_dir(work).args(dvd::menu_ffmpeg_args(&bg, &mpg, req.standard));
-        run_lines(ctx, cmd, |_| {}).map_err(|e| format!("Couldn't make the menu video ({e})"))?;
+        if page.bg.moving() {
+            let on_frame = |f: f64| ctx.progress(Step::Menu, (i as f64 + f) / n as f64 * 100.0, 0, "");
+            encode_motion(ctx, &ffmpeg, work, page, &assets, hl, req.standard, &mpg, on_frame)?;
+        } else {
+            let mut cmd = tools::command(&ffmpeg);
+            cmd.current_dir(work).args(dvd::menu_ffmpeg_args(&bg, &mpg, req.standard));
+            run_lines(ctx, cmd, |_| {}).map_err(|e| format!("Couldn't make the menu video ({e})"))?;
+        }
 
         // spumux читає MPEG зі stdin і пише результат у stdout.
         let input = std::fs::File::open(work.join(&mpg)).map_err(|e| e.to_string())?;
@@ -378,6 +383,144 @@ fn build_menu(ctx: &Ctx, work: &Path, req: &BuildRequest, m: &MenuRequest) -> Re
         ctx.progress(Step::Menu, (i + 1) as f64 / n as f64 * 100.0, 0, "");
     }
     Ok((pages, vobs))
+}
+
+/// Рухоме меню: кадр за кадром малюємо фон (своє відео, фото чи готовий фон) з анімацією
+/// й написами поверх і віддаємо FFmpeg. Петля замкнена: анімації повторюються рівно за її
+/// довжину, а своє відео в кінці плавно перетікає в початок.
+#[allow(clippy::too_many_arguments)]
+fn encode_motion(
+    ctx: &Ctx,
+    ffmpeg: &Path,
+    work: &Path,
+    page: &dvdino_menu::Page,
+    assets: &dvdino_menu::Assets,
+    hl: [u8; 3],
+    std: Standard,
+    mpg: &str,
+    on_frame: impl Fn(f64),
+) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let bg = &page.bg;
+    let fps = std.fps();
+    let mut secs = f64::from(bg.loop_len());
+    let video = bg.video_path().map(str::to_string);
+    let mut audio = None;
+    let mut start = bg.video_start.max(0.0);
+    if let Some(v) = &video {
+        let info = crate::media::probe(ctx.dir.as_deref(), v).map_err(|e| format!("Couldn't read the menu background video: {e}"))?;
+        if start > info.duration - 1.0 {
+            start = 0.0;
+        }
+        secs = secs.min((info.duration - start).max(1.0));
+        if bg.sound && info.has_audio {
+            audio = Some(dvd::MenuAudio { src: v.clone(), start });
+        }
+    }
+    let n = (secs * fps).round().max(2.0) as usize;
+    let secs = n as f64 / fps;
+    // Плавна петля: перша секунда відео змішується з секундою після кінця відрізка.
+    let fade = if video.is_some() && bg.smooth { (fps.round() as usize).min(n / 3) } else { 0 };
+    if let Some(a) = audio.as_mut() {
+        a.start = start + fade as f64 / fps;
+    }
+    let m = dvdino_menu::Motion::new(bg, hl);
+    let overlay = dvdino_menu::render_overlay(page, assets);
+    let still = dvdino_menu::render_base(page, assets);
+    ctx.log(format!("  moving menu: {secs:.1} s, {n} frames"));
+
+    let mut enc = tools::command(ffmpeg);
+    enc.current_dir(work).args(dvd::menu_motion_args(mpg, std, secs, audio.as_ref()));
+    let mut enc = enc.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| format!("Couldn't start FFmpeg: {e}"))?;
+    let tail = Arc::new(Mutex::new(Vec::<String>::new()));
+    let err_thread = enc.stderr.take().map(|s| {
+        let tail = tail.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(s).lines().map_while(Result::ok) {
+                let mut t = tail.lock().unwrap();
+                t.push(line);
+                if t.len() > 20 {
+                    t.remove(0);
+                }
+            }
+        })
+    });
+    let mut dec = match &video {
+        Some(v) => {
+            let mut c = tools::command(ffmpeg);
+            c.args(dvd::menu_video_decode_args(v, start, secs + fade as f64 / fps + 0.5, std));
+            Some(c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("Couldn't start FFmpeg: {e}"))?)
+        }
+        None => None,
+    };
+    let size = tiny_skia::IntSize::from_wh(720, 540).expect("розмір");
+    let frame_len = 720 * 540 * 4;
+    let mut last: Option<tiny_skia::Pixmap> = None;
+    let mut next_src = |dec: &mut Option<std::process::Child>| -> tiny_skia::Pixmap {
+        if let Some(out) = dec.as_mut().and_then(|d| d.stdout.as_mut()) {
+            let mut buf = vec![0u8; frame_len];
+            if out.read_exact(&mut buf).is_ok() {
+                if let Some(p) = tiny_skia::Pixmap::from_vec(buf, size) {
+                    last = Some(p.clone());
+                    return p;
+                }
+            }
+        }
+        // Відео скінчилося раніше (або його немає) — останній кадр чи звичайний фон.
+        last.clone().unwrap_or_else(|| still.clone())
+    };
+    let result = (|| -> Result<(), String> {
+        let stdin = enc.stdin.as_mut().ok_or("FFmpeg has no input")?;
+        let mut first: Vec<tiny_skia::Pixmap> = Vec::with_capacity(fade);
+        for _ in 0..fade {
+            first.push(next_src(&mut dec));
+        }
+        let mut pos = 0usize;
+        let mut write = |base: &tiny_skia::Pixmap, pos: &mut usize| -> Result<(), String> {
+            ctx.check()?;
+            let tt = *pos as f32 / n as f32;
+            let frame = dvdino_menu::compose_frame(base, &overlay, bg, &m, tt, *pos as u64);
+            stdin.write_all(frame.data()).map_err(|e| format!("FFmpeg stopped taking menu frames ({e})"))?;
+            *pos += 1;
+            on_frame(*pos as f64 / n as f64);
+            Ok(())
+        };
+        for _ in fade..n {
+            let base = if video.is_some() { next_src(&mut dec) } else { still.clone() };
+            write(&base, &mut pos)?;
+        }
+        for (j, early) in first.iter().enumerate() {
+            let late = next_src(&mut dec);
+            let k = (j as f32 + 0.5) / fade as f32;
+            let mut mix = late.clone();
+            for (o, e) in mix.data_mut().iter_mut().zip(early.data()) {
+                *o = (f32::from(*o) * (1.0 - k) + f32::from(*e) * k).round() as u8;
+            }
+            write(&mix, &mut pos)?;
+        }
+        Ok(())
+    })();
+    if let Some(mut d) = dec {
+        let _ = d.kill();
+        let _ = d.wait();
+    }
+    drop(enc.stdin.take());
+    if result.is_err() {
+        let _ = enc.kill();
+    }
+    let status = enc.wait().map_err(|e| e.to_string())?;
+    if let Some(t) = err_thread {
+        let _ = t.join();
+    }
+    result?;
+    if !status.success() {
+        let t = tail.lock().unwrap();
+        for l in t.iter() {
+            ctx.log(l.clone());
+        }
+        return Err(format!("Couldn't make the moving menu ({})", t.last().cloned().unwrap_or_default()));
+    }
+    Ok(())
 }
 
 /// Як `run_lines`, але stdin і stdout програми — файли; у журнал іде лише stderr.
@@ -556,10 +699,19 @@ pub fn validate(req: &BuildRequest) -> Result<dvd::Plan, String> {
                     return Err(format!("The menu picture wasn't found: {pic}"));
                 }
             }
+            if let Some(v) = p.bg.video_path() {
+                if !Path::new(v).is_file() {
+                    return Err(format!("The menu background video wasn't found: {v}"));
+                }
+            }
         }
     }
     let durations: Vec<f64> = req.videos.iter().map(|v| v.duration).collect();
-    let plan = dvd::plan(&durations, req.disc, req.quality);
+    let menu_seconds = match &req.menu {
+        Some(m) => dvdino_menu::expand(&disc_doc(req, m)?)?.iter().filter(|p| p.bg.moving()).map(|p| f64::from(p.bg.loop_len())).sum(),
+        None => 0.0,
+    };
+    let plan = dvd::plan_with_menus(&durations, req.disc, req.quality, menu_seconds);
     if !plan.fits {
         return Err("The videos don't fit on the disc. Choose DVD-9 or Compact quality, or remove some videos".into());
     }
@@ -856,7 +1008,22 @@ mod tests {
                 // Перше відео (4 с) ділимо на дві глави — буде меню глав із кадрами.
                 // Позначка має стояти щонайменше за 2 с до кінця, інакше її відкине clean_marks.
                 rm.videos[0].marks = Some(vec![0.0, 1.5]);
-                let doc = sample_for(&rm.videos);
+                let mut doc = sample_for(&rm.videos);
+                // Етап 5: рухомі меню. PAL — своє відео зі звуком під головним меню і сніг
+                // у меню глав; NTSC — наближення готового фону.
+                if std == Standard::Pal {
+                    let bg = &mut doc.screens[0].bg;
+                    bg.video = Some(a.to_string_lossy().into());
+                    bg.video_start = 0.5;
+                    bg.loop_secs = 5;
+                    bg.sound = true;
+                    doc.chapters.bg.anim = dvdino_menu::Anim::Snow;
+                    doc.chapters.bg.loop_secs = 5;
+                } else {
+                    doc.screens[0].bg.anim = dvdino_menu::Anim::Zoom;
+                    doc.screens[0].bg.preset = dvdino_menu::Preset::Aurora;
+                    doc.screens[0].bg.loop_secs = 5;
+                }
                 rm.menu = Some(MenuRequest { doc });
                 let dm = run(None, rm, Arc::new(AtomicBool::new(false)), report.clone());
                 assert!(dm.ok, "{:?}\n{}", dm.error, logs.lock().unwrap().join("\n"));
@@ -864,6 +1031,7 @@ mod tests {
                 assert!(dir.join("VIDEO_TS/VTS_01_0.IFO").is_file());
                 let log = logs.lock().unwrap().join("\n");
                 assert!(log.contains("menu 2 of 2"), "no chapter menu page in the log");
+                assert!(log.contains("moving menu"), "the moving menu wasn't built");
             }
         } else {
             eprintln!("пропуск меню: немає spumux");

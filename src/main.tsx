@@ -7,6 +7,7 @@ import "./styles/theme.css";
 import "./styles/stage2.css";
 import "./styles/stage3.css";
 import "./styles/stage4.css";
+import "./styles/stage5.css";
 import { App } from "./App";
 
 createRoot(document.getElementById("root")!).render(

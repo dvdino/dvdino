@@ -20,7 +20,7 @@ pub use check::{check, Problem, ProblemKind};
 pub use fonts::{installed_fonts, InstalledFont};
 pub use layout::{expand, hms_short, nav, parse_hex, thumb_time, Item, ItemKind, Page, PageKind, Target, H, MAX_BUTTONS, MAX_SCREENS, SAFE, W};
 pub use model::*;
-pub use render::{png_data_url, render_background, render_preview, render_subpicture, select_rgb, thumb_key, Assets, INK, LIME, WHITE};
+pub use render::{base64, compose_frame, png_data_url, render_background, render_base, render_overlay, render_preview, render_subpicture, select_rgb, thumb_key, zoom_scale, Assets, Motion, Rng, INK, LIME, WHITE};
 
 #[cfg(test)]
 mod tests {
@@ -109,6 +109,7 @@ mod tests {
                 frame: Frame::Rounded,
                 picker_pictures: false,
                 picker_slots: Vec::new(),
+                label_color: None,
             },
             chapter_menus: true,
             videos: vec![video("Ichi The Killer", 3), video("Holiday 2025", 31)],
@@ -164,7 +165,7 @@ mod tests {
         d.screens.push(Screen {
             id: "extras".into(),
             name: "Extras".into(),
-            bg: Background { preset: Preset::Ocean, picture: None, dim: 20, color: None },
+            bg: Background { preset: Preset::Ocean, dim: 20, ..Background::default() },
             elements: vec![el("b", Kind::Button, "Back", 72.0, 400.0, 22.0, Action::Back)],
         });
         let pages = expand(&d).unwrap();
@@ -270,14 +271,14 @@ mod tests {
         let mut pic = tiny_skia::Pixmap::new(720, 540).unwrap();
         pic.fill(tiny_skia::Color::WHITE);
         assets.pictures.insert("p.jpg".into(), pic);
-        d.screens[0].bg = Background { preset: Preset::Night, picture: Some("p.jpg".into()), dim: 50, color: None };
+        d.screens[0].bg = Background { preset: Preset::Night, picture: Some("p.jpg".into()), dim: 50, ..Background::default() };
         let pages = expand(&d).unwrap();
         let bg = render_background(&pages[0], &assets, 480);
         let px = bg.pixel(700, 470).unwrap();
         assert!((120..=135).contains(&px.red()), "{}", px.red());
         assert_eq!(pages[0].needs().0, vec!["p.jpg".to_string()]);
         for preset in [Preset::Graphite, Preset::Ocean, Preset::Forest, Preset::Plum] {
-            d.screens[0].bg = Background { preset, picture: None, dim: 0, color: None };
+            d.screens[0].bg = Background { preset, ..Background::default() };
             render_background(&expand(&d).unwrap()[0], &assets, 480);
         }
     }
@@ -432,5 +433,76 @@ mod tests {
         assert_eq!(render::base64(b""), "");
         assert_eq!(render::base64(b"f"), "Zg==");
         assert_eq!(render::base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn motion_loops_seamlessly() {
+        // Кадр на початку петлі й кадр «після кінця» однакові — на диску немає стрибка.
+        let mut d = doc();
+        let pages = expand(&d).unwrap();
+        let assets = Assets::default();
+        for anim in [Anim::Zoom, Anim::Light, Anim::Dust, Anim::Snow, Anim::Confetti, Anim::Lines] {
+            for secs in [5u8, 15, 30] {
+                let mut page = pages[0].clone();
+                page.bg.anim = anim;
+                page.bg.loop_secs = secs;
+                let m = Motion::new(&page.bg, LIME);
+                let (base, over) = (render_base(&page, &assets), render_overlay(&page, &assets));
+                let a = compose_frame(&base, &over, &page.bg, &m, 0.0, 0);
+                let b = compose_frame(&base, &over, &page.bg, &m, 1.0, 0);
+                let diff = a.data().iter().zip(b.data()).filter(|(x, y)| x.abs_diff(**y) > 3).count();
+                assert!(diff < 40, "{anim:?} {secs}s: {diff} bytes differ between loop start and end");
+                let mid = compose_frame(&base, &over, &page.bg, &m, 0.37, 0);
+                assert_ne!(a.data(), mid.data(), "{anim:?} doesn't move");
+            }
+        }
+        d.screens[0].bg.anim = Anim::Grain;
+        assert!(expand(&d).unwrap()[0].bg.moving());
+    }
+
+    #[test]
+    fn every_preset_draws() {
+        let pages = expand(&doc()).unwrap();
+        let all = [
+            Preset::Night, Preset::Graphite, Preset::Ocean, Preset::Forest, Preset::Plum, Preset::Sunset, Preset::Aurora, Preset::Midnight,
+            Preset::Ember, Preset::Dots, Preset::Stripes, Preset::Sand, Preset::Paper, Preset::Rose, Preset::Sky, Preset::Cinema,
+            Preset::Tape, Preset::Party,
+        ];
+        let dump = std::env::var("DVDINO_DUMP").ok();
+        for (i, p) in all.iter().enumerate() {
+            let mut page = pages[0].clone();
+            page.bg.preset = *p;
+            page.bg.anim = [Anim::Light, Anim::Dust, Anim::Snow, Anim::Confetti, Anim::Grain, Anim::Lines][i % 6];
+            let pm = render_preview(&page, Look::Plate, LIME, &Assets::default(), Some(1), false);
+            let px = pm.pixel(5, 300).unwrap();
+            assert_eq!(px.alpha(), 255, "{p:?} leaves the background transparent");
+            if let Some(dir) = &dump {
+                pm.save_png(format!("{dir}/preset-{i:02}.png")).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn old_background_json_still_reads() {
+        // Збереження з етапу 4 без полів руху: меню нерухоме, петля 15 с.
+        let bg: Background = serde_json::from_str(r#"{"preset":"ocean","picture":null,"dim":20}"#).unwrap();
+        assert!(!bg.moving());
+        assert_eq!(bg.loop_len(), 15.0);
+        assert!(bg.smooth);
+        let bg: Background = serde_json::from_str(r#"{"preset":"party","anim":"confetti","loopSecs":2}"#).unwrap();
+        assert!(bg.moving());
+        assert_eq!(bg.loop_len(), 5.0);
+    }
+
+    #[test]
+    fn moving_menu_loops_in_dvdauthor() {
+        let mut d = doc();
+        d.screens[0].bg.anim = Anim::Snow;
+        let pages = expand(&d).unwrap();
+        let vobs: Vec<String> = (0..pages.len()).map(|i| format!("m{i}.mpg")).collect();
+        let x = dvdauthor_xml("out", "pal", &vobs, &[], &pages, After::Menu);
+        assert!(x.contains("<vob file=\"m0.mpg\" />\n        <post>jump cell 1;</post>"));
+        // Меню глав лишилися нерухомими.
+        assert!(x.contains("<vob file=\"m1.mpg\" pause=\"inf\" />"));
     }
 }

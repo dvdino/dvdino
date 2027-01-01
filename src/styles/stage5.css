@@ -1,0 +1,65 @@
+/* Етап 5: шаблони, нові фони, анімації й рухоме меню в редакторі. */
+.tv canvas.motion { width: 100%; height: 100%; display: block; user-select: none; }
+
+.small { font-size: 12px; }
+
+/* Шаблони: дві колонки мініатюр 4:3 з підписом. */
+.tpls { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 12px; }
+.tpl { border: 0; padding: 0; background: none; color: var(--mute); text-align: left; display: flex; flex-direction: column; gap: 6px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.tpl img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; transition: border-color 0.15s, box-shadow 0.15s; }
+.tpl:hover img { border-color: var(--line2); }
+.tpl.on { color: var(--ink); }
+.tpl.on img { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc); }
+.tpl:focus-visible { outline: none; }
+.tpl:focus-visible img { box-shadow: 0 0 0 2px var(--acc); }
+
+/* Готові фони: рівна сітка кружечків. */
+.sws.bgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 8px; }
+.sws.bgs .swb { width: 100%; aspect-ratio: 1; height: auto; }
+
+/* Анімації: плитки по 4 в рядку. */
+.anims { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.anim {
+  min-height: 44px;
+  border-radius: var(--rs);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.anim:hover { border-color: var(--line2); }
+.anim.on { background: #1A2310; border-color: var(--acc); color: var(--acc); }
+.anim:focus-visible { outline: none; border-color: var(--acc); }
+
+/* Своє відео як фон. */
+.vidrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.vidrow .vname { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 13px; }
+.vidrow .vname b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vidrow .vname .muted { font-size: 11px; }
+.slider-row { display: flex; align-items: center; gap: 10px; }
+.slider-row > .muted:first-child { flex: none; min-width: 86px; font-size: 13px; }
+.slider-row > .slider, .slider-row > .seg { flex: 1; }
+
+/* Смужка відтворення під полотном. */
+.loopbar { display: flex; align-items: center; gap: 12px; padding: 12px 2px 2px; flex-wrap: wrap; }
+.loopbar .playbtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--acc);
+  color: var(--on-acc);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+}
+.loopbar .playbtn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(174, 255, 0, 0.35); }
+.loopbar input[type="range"] { flex: 1; min-width: 120px; }
+.loopbar .mono { font-variant-numeric: tabular-nums; font-size: 13px; }
+.loopbar .note { flex-basis: 100%; }

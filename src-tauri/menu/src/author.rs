@@ -97,7 +97,13 @@ pub fn dvdauthor_xml(dest: &str, format: &str, vobs: &[String], titles: &[TitleR
             ));
         }
         let vob = vobs.get(pi).map(String::as_str).unwrap_or("");
-        x.push_str(&format!("        <vob file=\"{}\" pause=\"inf\" />\n      </pgc>\n", xml_escape(vob)));
+        if page.bg.moving() {
+            // Рухоме меню — коротка петля: після кінця відео знову з першої клітинки,
+            // підсвічена кнопка лишається та сама.
+            x.push_str(&format!("        <vob file=\"{}\" />\n        <post>jump cell 1;</post>\n      </pgc>\n", xml_escape(vob)));
+        } else {
+            x.push_str(&format!("        <vob file=\"{}\" pause=\"inf\" />\n      </pgc>\n", xml_escape(vob)));
+        }
     }
     x.push_str("    </menus>\n    <titles>\n");
     x.push_str(&format!("      <video format=\"{format}\" aspect=\"4:3\" />\n      <audio format=\"ac3\" />\n"));

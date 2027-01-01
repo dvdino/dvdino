@@ -72,8 +72,8 @@ async fn probe_videos(app: tauri::AppHandle, paths: Vec<String>) -> Vec<ProbeRes
 
 /// Скільки займе диск і який буде бітрейт.
 #[tauri::command]
-fn plan_disc(durations: Vec<f64>, disc: dvd::DiscType, quality: dvd::Quality) -> dvd::Plan {
-    dvd::plan(&durations, disc, quality)
+fn plan_disc(durations: Vec<f64>, disc: dvd::DiscType, quality: dvd::Quality, menu_seconds: Option<f64>) -> dvd::Plan {
+    dvd::plan_with_menus(&durations, disc, quality, menu_seconds.unwrap_or(0.0))
 }
 
 /// Сторінка меню з підсвіченою кнопкою для Menu editor (той самий малюнок, що піде на диск).

@@ -87,7 +87,7 @@ export function BurnPage({ onGo }: { onGo: (v: View) => void }) {
     menuPreview(spec, "", null, false)
       .then((r) => {
         const bad = r.problems.find((p) => p.blocks);
-        if (live) update({ menuStatus: { pages: r.pages.length, blocking: bad ? problemText(bad) : null } });
+        if (live) update({ menuStatus: { pages: r.pages.length, blocking: bad ? problemText(bad) : null, movingSecs: r.movingSecs ?? 0 } });
       })
       .catch((e) => live && update({ menuStatus: { pages: 0, blocking: String(e) } }));
     return () => {

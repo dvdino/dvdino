@@ -14,6 +14,50 @@ pub enum Preset {
     Ocean,
     Forest,
     Plum,
+    // Етап 5: ще 10 готових фонів.
+    Sunset,
+    Aurora,
+    Midnight,
+    Ember,
+    Dots,
+    Stripes,
+    Sand,
+    Paper,
+    Rose,
+    Sky,
+    // Фони, які приносять лише шаблони (у списку фонів їх немає).
+    Cinema,
+    Tape,
+    Party,
+}
+
+impl Preset {
+    /// Світлий фон: на ньому частинки анімацій темніші.
+    pub fn light(self) -> bool {
+        matches!(self, Preset::Sand | Preset::Paper | Preset::Rose | Preset::Sky)
+    }
+}
+
+/// Рух у меню (етап 5): фон меню стає короткою петлею відео, написи й кнопки стоять на місці.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Anim {
+    #[default]
+    None,
+    /// Фон повільно наближається й вертається.
+    Zoom,
+    /// Кольорові плями світла пливуть за написами.
+    Light,
+    /// Дрібні порошинки піднімаються й мерехтять.
+    Dust,
+    /// Падає сніг.
+    Snow,
+    /// Падає кольорове конфеті.
+    Confetti,
+    /// Плівкове зерно й легке мерехтіння (поверх усього).
+    Grain,
+    /// Тонкі хвилі внизу.
+    Lines,
 }
 
 /// Що робити, коли відео закінчилося (не в режимі «Play all»).
@@ -168,7 +212,7 @@ fn white() -> String {
     "#FFFFFF".into()
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Background {
     #[serde(default)]
@@ -182,6 +226,63 @@ pub struct Background {
     /// Свій суцільний колір фону ("#RRGGBB") замість готового; фото важливіше.
     #[serde(default)]
     pub color: Option<String>,
+    /// Своє відео як фон (шлях на диску); важливіше за фото й колір.
+    #[serde(default)]
+    pub video: Option<String>,
+    /// З якої секунди відео брати відрізок для петлі.
+    #[serde(default)]
+    pub video_start: f64,
+    /// Анімація поверх фону.
+    #[serde(default)]
+    pub anim: Anim,
+    /// Довжина петлі, секунди (5–30).
+    #[serde(default = "default_loop")]
+    pub loop_secs: u8,
+    /// Плавна петля: кінець відео перетікає в початок (лише для свого відео).
+    #[serde(default = "yes")]
+    pub smooth: bool,
+    /// Звук зі свого відео в меню (інакше тиша).
+    #[serde(default)]
+    pub sound: bool,
+}
+
+impl Default for Background {
+    fn default() -> Self {
+        Background {
+            preset: Preset::default(),
+            picture: None,
+            dim: 0,
+            color: None,
+            video: None,
+            video_start: 0.0,
+            anim: Anim::None,
+            loop_secs: default_loop(),
+            smooth: true,
+            sound: false,
+        }
+    }
+}
+
+fn default_loop() -> u8 {
+    15
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Background {
+    /// Меню рухається: є анімація або своє відео.
+    pub fn moving(&self) -> bool {
+        self.anim != Anim::None || self.video.as_deref().is_some_and(|v| !v.is_empty())
+    }
+    /// Довжина петлі в секундах, обмежена 5–30.
+    pub fn loop_len(&self) -> f32 {
+        f32::from(self.loop_secs.clamp(5, 30))
+    }
+    pub fn video_path(&self) -> Option<&str> {
+        self.video.as_deref().filter(|v| !v.is_empty())
+    }
 }
 
 /// Один екран меню (головне меню чи додаткове).
@@ -244,6 +345,9 @@ pub struct ChapterTemplate {
     /// Свої місця кадрів у меню вибору відео (так само, як `slots`).
     #[serde(default)]
     pub picker_slots: Vec<Option<Rect>>,
+    /// Колір підписів глав і відео ("#RRGGBB"); нема — білий (етап 5: шаблони на світлому фоні).
+    #[serde(default)]
+    pub label_color: Option<String>,
 }
 
 /// Вигляд рамки кадру глави чи відео.

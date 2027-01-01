@@ -10,7 +10,40 @@ export type DiscType = "DVD-5" | "DVD-9";
 export type Quality = "best" | "auto" | "compact";
 export type Mode = "disc" | "iso" | "folder";
 export type Step = "encode" | "menu" | "author" | "iso" | "burn" | "verify";
-export type MenuPreset = "night" | "graphite" | "ocean" | "forest" | "plum";
+export type MenuPreset =
+  | "night"
+  | "graphite"
+  | "ocean"
+  | "forest"
+  | "plum"
+  | "sunset"
+  | "aurora"
+  | "midnight"
+  | "ember"
+  | "dots"
+  | "stripes"
+  | "sand"
+  | "paper"
+  | "rose"
+  | "sky"
+  // Лише з шаблонів (у списку фонів їх немає).
+  | "cinema"
+  | "tape"
+  | "party";
+
+/** Шари рухомого меню для перегляду (src-tauri/src/menu.rs, MotionPreview). */
+export type MotionPreview = {
+  /** Фон без затемнення й написів. */
+  base: string;
+  /** Кадри свого відео (fps кадрів на секунду); порожньо — фон нерухомий. */
+  frames: string[];
+  fps: number;
+  /** Написи й підсвічена кнопка на прозорому тлі. */
+  overlay: string;
+  highlight: string;
+  /** Лише в браузері: своє відео грає прямо з файлу. */
+  videoUrl?: string;
+};
 export type AfterVideo = "menu" | "next";
 
 /** Меню диска для Rust-частини (крейт dvdino-menu). */
@@ -48,6 +81,9 @@ export type MenuPreview = {
   page: MenuPage;
   pages: { key: string; name: string; kind: PageKind }[];
   problems: Problem[];
+  motion?: MotionPreview | null;
+  /** Секунд рухомих меню на диску (для розрахунку місця). */
+  movingSecs?: number;
 };
 
 export type VideoInfo = {
@@ -143,9 +179,9 @@ function mockPlan(durations: number[], disc: DiscType, q: Quality): Plan {
   return { videoKbps: kbps, totalSeconds: total, totalBytes, capacityBytes: CAP[disc], fits: totalBytes <= CAP[disc], sizes };
 }
 
-export async function planDisc(durations: number[], disc: DiscType, quality: Quality): Promise<Plan> {
+export async function planDisc(durations: number[], disc: DiscType, quality: Quality, menuSeconds = 0): Promise<Plan> {
   if (MOCK || !isTauri()) return mockPlan(durations, disc, quality);
-  return invoke<Plan>("plan_disc", { durations, disc, quality });
+  return invoke<Plan>("plan_disc", { durations, disc, quality, menuSeconds });
 }
 
 export async function menuPreview(menu: MenuRequest, page: string, selected: number | null, pressed: boolean): Promise<MenuPreview> {

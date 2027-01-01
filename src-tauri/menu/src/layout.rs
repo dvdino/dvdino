@@ -311,7 +311,7 @@ fn cells(rect: Rect, n: usize, cols: usize, rows: usize, cell_w: f32, cell_h: f3
 }
 
 /// Кнопки-рядки тексту в сітці (глави без кадрів, меню вибору відео).
-fn text_grid(rect: Rect, labels: &[String], targets: Vec<Target>) -> Vec<Item> {
+fn text_grid(rect: Rect, labels: &[String], targets: Vec<Target>, color: &str) -> Vec<Item> {
     let n = labels.len().max(1);
     let cols = if n > 6 { 2 } else { 1 };
     let rows = n.div_ceil(cols);
@@ -340,7 +340,7 @@ fn text_grid(rect: Rect, labels: &[String], targets: Vec<Target>) -> Vec<Item> {
                 picture: false,
                 picture_w: 0.0,
                 frame: Frame::Rounded,
-                color: "#FFFFFF".into(),
+                color: color.into(),
                 align: Align::Left,
                 action: Action::None,
                 icon: Icon::None,
@@ -390,8 +390,10 @@ fn thumb_grid(t: &ChapterTemplate, per: usize, cells_in: Vec<ThumbCell>, slots: 
     let mut tw = max_w;
     let mut th = tw * 0.75;
     let mut ls = label_size(tw);
+    // Біла облямівка фотокартки виходить за кадр — рядкам потрібне більше місця.
+    let photo = if t.frame == Frame::Photo { 12.0 } else { 0.0 };
     let gy_min = 12.0;
-    let avail = (rect.h - gy_min * (rows - 1) as f32) / rows as f32;
+    let avail = (rect.h - gy_min * (rows - 1) as f32) / rows as f32 - photo;
     if th + ls * 1.75 > avail {
         // Підганяємо кадр під висоту.
         for _ in 0..4 {
@@ -400,7 +402,7 @@ fn thumb_grid(t: &ChapterTemplate, per: usize, cells_in: Vec<ThumbCell>, slots: 
             ls = label_size(tw);
         }
     }
-    let cell_h = th + ls * 1.75;
+    let cell_h = th + ls * 1.75 + photo;
     let f = face(FontId::Manrope);
     let (dw, dh, dls) = (tw, th, ls);
     cells(rect, cells_in.len(), cols, rows, tw, cell_h)
@@ -435,7 +437,7 @@ fn thumb_grid(t: &ChapterTemplate, per: usize, cells_in: Vec<ThumbCell>, slots: 
                 missing_font: false,
                 size: ls,
                 spacing: 0.0,
-                color: [255, 255, 255],
+                color: t.label_color.as_deref().and_then(parse_hex).unwrap_or([255, 255, 255]),
                 text_x,
                 baseline: baseline + pad,
                 icon: Icon::None,
@@ -611,7 +613,7 @@ pub fn expand(doc: &Doc) -> Result<Vec<Page>, String> {
         } else {
             let labels: Vec<String> = vids.iter().map(|v| doc.videos[*v].label.clone()).collect();
             let targets = vids.iter().map(|v| Target::Page { page: ix.chapters[v].0 }).collect();
-            text_grid(t.grid, &labels, targets)
+            text_grid(t.grid, &labels, targets, t.label_color.as_deref().unwrap_or("#FFFFFF"))
         };
         items.push(grid_item(t.grid));
         items.extend(template(&t.picker_title, "CHOOSE A VIDEO", None, None));
@@ -652,7 +654,7 @@ pub fn expand(doc: &Doc) -> Result<Vec<Page>, String> {
                     })
                     .collect();
                 let targets = slice.iter().map(|(i, _)| Target::Chapter { video: v, chapter: *i }).collect();
-                text_grid(t.grid, &labels, targets)
+                text_grid(t.grid, &labels, targets, t.label_color.as_deref().unwrap_or("#FFFFFF"))
             };
             items.push(grid_item(t.grid));
             let subtitle = if count > 1 { format!("CHAPTERS · PAGE {} OF {count}", p + 1) } else { "CHAPTERS".into() };
